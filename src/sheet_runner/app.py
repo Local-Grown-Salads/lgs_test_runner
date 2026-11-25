@@ -13,9 +13,14 @@ import gspread
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from sheet_runner.executor import generate_html_report, process_worksheet
+from sheet_runner.executor import (
+    generate_dashboard_html,
+    generate_html_report,
+    process_worksheet,
+)
 from sheet_runner.sheets import extract_spreadsheet_id, get_sheets_client
 
 load_dotenv()
@@ -45,6 +50,7 @@ class RunResult(BaseModel):
     total: int
     worksheet_name: str | None = None
     details: list[dict[str, Any]]
+    html_report: str | None = None
 
 
 class BatchResult(BaseModel):
@@ -73,8 +79,14 @@ async def run_tests(request: RunRequest):
 
     worksheet = spreadsheet.worksheet(worksheet_name) if worksheet_name else spreadsheet.sheet1
     result = process_worksheet(worksheet)
-    generate_html_report(result)
-    return RunResult(**result)
+    
+    # Generate the report HTML string
+    html_report = generate_html_report(result)
+    
+    # Return the result along with the HTML report
+    result_dict = dict(result)
+    result_dict["html_report"] = html_report
+    return RunResult(**result_dict)
 
 
 @app.post("/batch", response_model=BatchResult)
@@ -101,9 +113,6 @@ async def batch_run_tests(request: BatchRequest):
             *[loop.run_in_executor(executor, process_worksheet, ws) for ws in worksheets]
         )
 
-    for r in results:
-        generate_html_report(r)
-
     total_passed = sum(r["passed"] for r in results)
     total_failed = sum(r["failed"] for r in results)
     total_tests = sum(r["total"] for r in results)
@@ -114,6 +123,13 @@ async def batch_run_tests(request: BatchRequest):
         total_failed=total_failed,
         total_tests=total_tests,
     )
+
+
+@app.get("/reports", response_class=HTMLResponse)
+async def view_reports():
+    """Serve the HTML dashboard directly to the browser."""
+    html_content = generate_dashboard_html()
+    return html_content
 
 
 @app.get("/health")
