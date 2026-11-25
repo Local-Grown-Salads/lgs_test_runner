@@ -104,7 +104,7 @@ def generate_html_report(results: dict) -> str:
     template_dir = Path(__file__).parent / "templates"
     env = Environment(loader=FileSystemLoader(template_dir))
     template = env.get_template("report.html")
-    
+
     # Return the rendered HTML string
     return template.render(
         results=results, date=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -116,7 +116,7 @@ def generate_dashboard_html() -> str:
     template_dir = Path(__file__).parent / "templates"
     env = Environment(loader=FileSystemLoader(template_dir))
     template = env.get_template("index.html")
-    
+
     # For now, pass an empty list until we set up a database
-    reports = [] 
+    reports = []
     return template.render(reports=reports)

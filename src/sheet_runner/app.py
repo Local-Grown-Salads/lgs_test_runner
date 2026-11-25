@@ -79,10 +79,10 @@ async def run_tests(request: RunRequest):
 
     worksheet = spreadsheet.worksheet(worksheet_name) if worksheet_name else spreadsheet.sheet1
     result = process_worksheet(worksheet)
-    
+
     # Generate the report HTML string
     html_report = generate_html_report(result)
-    
+
     # Return the result along with the HTML report
     result_dict = dict(result)
     result_dict["html_report"] = html_report
