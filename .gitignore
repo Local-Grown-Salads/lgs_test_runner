@@ -12,3 +12,6 @@ __pycache__/
 
 # Repo manager cache (cloned repos)
 repos/
+# Generated Test Reports
+reports/
+*.html

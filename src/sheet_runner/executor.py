@@ -100,23 +100,23 @@ def process_worksheet(worksheet: gspread.Worksheet) -> dict[str, Any]:
 
 
 def generate_html_report(results: dict) -> str:
-    """Generates an HTML report from the results dictionary using a Jinja2 template."""
-    filename = f"{results['worksheet_name']}_report.html"
-
-    # Locate the templates directory relative to this file
+    """Generates an HTML report string from the results dictionary."""
     template_dir = Path(__file__).parent / "templates"
-
-    # Set up Jinja2 environment
     env = Environment(loader=FileSystemLoader(template_dir))
     template = env.get_template("report.html")
 
-    # Render the HTML
-    html_content = template.render(
+    # Return the rendered HTML string
+    return template.render(
         results=results, date=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     )
 
-    # Write the file
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(html_content)
 
-    return filename
+def generate_dashboard_html() -> str:
+    """Generates the dashboard HTML string."""
+    template_dir = Path(__file__).parent / "templates"
+    env = Environment(loader=FileSystemLoader(template_dir))
+    template = env.get_template("index.html")
+
+    # For now, pass an empty list until we set up a database
+    reports = []
+    return template.render(reports=reports)
