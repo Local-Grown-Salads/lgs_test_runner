@@ -5,6 +5,7 @@ Run with: uv run uvicorn sheet_runner:app --reload --port 8000
 """
 
 import asyncio
+import datetime
 import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -16,11 +17,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from sheet_runner.executor import (
-    generate_dashboard_html,
-    generate_html_report,
-    process_worksheet,
-)
+from sheet_runner import database
+from sheet_runner.executor import generate_html_report, process_worksheet
 from sheet_runner.sheets import extract_spreadsheet_id, get_sheets_client
 
 load_dotenv()
@@ -33,6 +31,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Initialize the database on startup
+database.init_db()
 
 
 class RunRequest(BaseModel):
@@ -83,6 +84,17 @@ async def run_tests(request: RunRequest):
     # Generate the report HTML string
     html_report = generate_html_report(result)
 
+    # Save to database
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    database.save_run(
+        worksheet_name=result["worksheet_name"],
+        timestamp=timestamp,
+        passed=result["passed"],
+        failed=result["failed"],
+        total=result["total"],
+        report_html=html_report,
+    )
+
     # Return the result along with the HTML report
     result_dict = dict(result)
     result_dict["html_report"] = html_report
@@ -127,9 +139,36 @@ async def batch_run_tests(request: BatchRequest):
 
 @app.get("/reports", response_class=HTMLResponse)
 async def view_reports():
-    """Serve the HTML dashboard directly to the browser."""
-    html_content = generate_dashboard_html()
-    return html_content
+    """Serve the HTML dashboard directly to the browser, reading from the database."""
+    runs = database.get_all_runs()
+
+    # Render the dashboard using a simple inline template
+    html = "<html><head><title>LGS Test History</title>"
+    html += "<style>body { font-family: Arial; padding: 20px; } table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #ddd; padding: 8px; text-align: left; } th { background-color: #007bff; color: white; }</style>"
+    html += "</head><body><h1>LGS Test History</h1><table>"
+    html += "<tr><th>ID</th><th>Worksheet</th><th>Date</th><th>Passed</th><th>Failed</th><th>Link</th></tr>"
+
+    for run in runs:
+        html += "<tr>"
+        html += f"<td>{run['id']}</td>"
+        html += f"<td>{run['worksheet_name']}</td>"
+        html += f"<td>{run['timestamp']}</td>"
+        html += f"<td style='color:green;'>{run['passed']}</td>"
+        html += f"<td style='color:red;'>{run['failed']}</td>"
+        html += f"<td><a href='/reports/{run['id']}'>View Report</a></td>"
+        html += "</tr>"
+
+    html += "</table></body></html>"
+    return html
+
+
+@app.get("/reports/{run_id}", response_class=HTMLResponse)
+async def view_specific_report(run_id: int):
+    """Serve a specific HTML report from the database."""
+    report_html = database.get_run_by_id(run_id)
+    if not report_html:
+        raise HTTPException(404, "Report not found")
+    return report_html
 
 
 @app.get("/health")
