@@ -27,9 +27,14 @@ class TestContext:
 
     def teardown(self) -> None:
         """Call the fixture's close() if it has one."""
-        close = getattr(self.fixture, "close", None)
-        if close is not None:
-            close()
+        close_fixture(self.fixture)
+
+
+def close_fixture(fixture: Any) -> None:
+    """Call the fixture's close() if it has one."""
+    close = getattr(fixture, "close", None)
+    if close is not None:
+        close()
 
 
 class RepoManager:
@@ -197,9 +202,15 @@ class RepoManager:
 
         # If fixture exists, resolve method from fixture instance
         if fixture is not None:
-            method = self._resolve_dotted_attr(fixture, func_name)
-            if not callable(method):
-                raise TypeError(f"'{func_name}' is not callable")
+            # The caller can only tear down a fixture it receives, so close it here if
+            # resolving the method fails, then let the error propagate.
+            try:
+                method = self._resolve_dotted_attr(fixture, func_name)
+                if not callable(method):
+                    raise TypeError(f"'{func_name}' is not callable")
+            except BaseException:
+                close_fixture(fixture)
+                raise
             return TestContext(func=method, fixture=fixture)
 
         # Otherwise, resolve from module
