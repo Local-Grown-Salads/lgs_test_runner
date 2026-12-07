@@ -92,6 +92,59 @@ local path instead.
 "prefix", 100, "suffix" → ["prefix", 100, "suffix"]
 ```
 
+## Adding a fixture to your project
+
+A fixture is the object a test calls its function on, such as an SDK client.
+**Fixtures live in your project's repo, not in this runner.** The runner clones
+your repo, imports the factory you name on the config sheet, and calls it.
+
+1. **Add a factory to your project**, e.g. `your_package/testing.py`:
+
+   ```python
+   from your_package.client import Client
+
+
+   def create() -> Client:
+       """Return a ready-to-use client for one test."""
+       return Client()
+   ```
+
+   - It takes **no arguments**. Read settings from environment variables, the
+     same way any other caller of your project would.
+   - It returns a **fresh object** each call. The runner calls it once per test
+     row that uses it, so tests don't share state.
+   - If the object has a `close()` method, the runner calls it after the test,
+     including when the test fails. Put teardown there (close connections,
+     stop subprocesses).
+   - Merge it to your repo's **default branch**; the runner clones that branch.
+
+2. **Register it on the config worksheet**, one row per fixture:
+
+   | | |
+   | -------------- | ------------------------------- |
+   | fixture.client | your_package.testing:create     |
+
+   The name after `fixture.` is what test rows refer to. Add more rows for
+   more fixtures (e.g. `fixture.async_client`).
+
+3. **Name it in each test row that needs it**, in the `fixture` column:
+
+   | test_name   | fixture | function                | input      |
+   | ----------- | ------- | ----------------------- | ---------- |
+   | get_product | client  | assembly.get_product_by | "TEST-001" |
+   | with_port   |         | client._with_port       | "http://…", 3000 |
+
+   The first row calls `create().assembly.get_product_by("TEST-001")`. The
+   second has no fixture, so it calls `your_package.client._with_port(...)` on
+   the module and creates nothing.
+
+4. **Secrets your fixture needs** (database URLs, API keys) go in the runner's
+   server environment, never on the sheet. Ask the runner's maintainers to add
+   them as GitHub secrets (see `.env.example` for the current ones).
+
+Example: the Agronomist SDK's fixture is
+[`lgs_agronomist_sdk/testing.py`](https://github.com/Local-Grown-Salads/agronomist-sdk/blob/main/lgs_agronomist_sdk/testing.py).
+
 ## Quick Start
 
 ```bash

@@ -76,17 +76,11 @@ docker run -p 8000:8000 \
 
 ## Service Fixtures
 
-Each service has its own folder, referenced by the `fixtures` column of the
-spreadsheet's config worksheet:
+Fixtures live in each project's own repo, not here. See "Adding a fixture to
+your project" in the README.
 
-```
-Agronomist SDK/
-├── fixtures.py   # Client setup and teardown
-├── init.sql      # Database schema and seed data
-└── README.md     # Fixture documentation
-```
-
-See `Agronomist SDK/README.md` for details on test data and fixture setup.
+`Agronomist SDK/` holds only `init.sql`, the seed data for the local `db`
+service in `docker-compose.yml`.
 
 ## Deployment
 
