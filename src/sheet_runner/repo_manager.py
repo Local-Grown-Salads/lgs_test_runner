@@ -8,6 +8,7 @@ returns the object tests call methods on.
 """
 
 import importlib
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -59,19 +60,13 @@ class RepoManager:
         # Keyed by (repo, parent_module) so an edited config row never reuses a stale import.
         self._modules: dict[tuple[str, str], ModuleType] = {}
 
-    def _repo_name_from_url(self, repo_url: str) -> str:
-        """Extract repo name from URL."""
-        # Handle both HTTPS and SSH URLs
-        # https://github.com/org/repo.git -> repo
-        # git@github.com:org/repo.git -> repo
-        name = repo_url.rstrip("/").split("/")[-1]
-        if name.endswith(".git"):
-            name = name[:-4]
-        return name
-
     def _repo_path(self, repo_url: str) -> Path:
-        """Get the local path for a repo."""
-        return self.cache_dir / self._repo_name_from_url(repo_url)
+        """Get the cache folder for a repo, named after its full source.
+
+        A local path and a remote URL for the same project get separate folders, e.g.
+        git@github.com:org/repo.git -> git_github.com_org_repo.git
+        """
+        return self.cache_dir / re.sub(r"[^\w.-]", "_", repo_url.rstrip("/"))
 
     def _clone_repo(self, repo_url: str, repo_path: Path) -> None:
         """Clone a repo with depth 1."""
