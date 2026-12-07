@@ -43,34 +43,39 @@ The spreadsheet has two worksheets, identified by position (names don't matter):
 
 ### Tests worksheet
 
-| test_name   | function                | input      | expected | status |
-| ----------- | ----------------------- | ---------- | -------- | ------ |
-| get_product | assembly.get_product_by | "TEST-001" |          |        |
+| test_name   | fixture | function                | input                     | expected                | status |
+| ----------- | ------- | ----------------------- | ------------------------- | ----------------------- | ------ |
+| get_product | client  | assembly.get_product_by | "TEST-001"                |                         |        |
+| with_port   |         | client._with_port       | "http://127.0.0.1", 3000  | http://127.0.0.1:3000   |        |
 
 - **test_name**: descriptive name for the test case
-- **function**: function to call on the service's module or fixture (dotted
-  paths like `assembly.get_product_by` work)
+- **fixture**: name of a fixture from the config worksheet to call the function
+  on, or empty to call it on the service's module (no fixture is created)
+- **function**: function to call on the module or fixture (dotted paths like
+  `assembly.get_product_by` work)
 - **input**: comma-separated arguments (see format below)
-- **expected**: expected return value
+- **expected**: expected return value, or the expected error message if the
+  function should raise
 - **status**: leave blank — updated automatically with PASS/FAIL
 
 ### Config worksheet
 
 Labels in column A, values in column B, no header row:
 
-|               |                                                      |
-| ------------- | ---------------------------------------------------- |
-| service       | Agronomist SDK                                       |
-| repo          | git@github.com:Local-Grown-Salads/agronomist-sdk.git |
-| parent_module | lgs_agronomist_sdk                                   |
-| fixtures      | lgs_agronomist_sdk.testing:create                    |
+|                |                                                      |
+| -------------- | ---------------------------------------------------- |
+| service        | Agronomist SDK                                       |
+| repo           | git@github.com:Local-Grown-Salads/agronomist-sdk.git |
+| parent_module  | lgs_agronomist_sdk                                   |
+| fixture.client | lgs_agronomist_sdk.testing:create                    |
 
 - **service**: name of the service, shown in the report
 - **repo**: git URL to clone
 - **parent_module**: Python module to import from the repo
-- **fixtures**: optional `package.module:function` in the service's repo that
-  returns a fresh object for each test; tests call methods on it, and its
-  `close()` is called after the test if it has one
+- **`fixture.<name>`**: optional, any number of rows. A `package.module:function`
+  in the service's repo that returns a fresh object for each test that names
+  it in its `fixture` column. The test calls a method on it, and its `close()`
+  is called after the test if it has one
 
 The config is re-read on every run, so edits take effect immediately.
 
