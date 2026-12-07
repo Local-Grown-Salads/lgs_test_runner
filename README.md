@@ -7,8 +7,7 @@ spreadsheet. Green cells for pass, red for fail.
 
 ## How to use
 
-Enter tests on the first worksheet, naming the service each test targets, and
-then hit the button that says "Test Runner".
+Enter tests on the first worksheet and then hit the button that says "Test Runner".
 
 ## Workflow
 
@@ -39,17 +38,16 @@ then hit the button that says "Test Runner".
 
 The spreadsheet has two worksheets, identified by position (names don't matter):
 
-1. **Tests** (first worksheet): one row per test, for any service.
-2. **Config** (second worksheet): one row per service, saying where its code lives.
+1. **Tests** (first worksheet): one row per test.
+2. **Config** (second worksheet): the one service every test runs against, and where its code lives.
 
 ### Tests worksheet
 
-| test_name   | service        | function                | input      | expected | status |
-| ----------- | -------------- | ----------------------- | ---------- | -------- | ------ |
-| get_product | Agronomist SDK | assembly.get_product_by | "TEST-001" |          |        |
+| test_name   | function                | input      | expected | status |
+| ----------- | ----------------------- | ---------- | -------- | ------ |
+| get_product | assembly.get_product_by | "TEST-001" |          |        |
 
 - **test_name**: descriptive name for the test case
-- **service**: name of a service on the config worksheet
 - **function**: function to call on the service's module or fixture (dotted
   paths like `assembly.get_product_by` work)
 - **input**: comma-separated arguments (see format below)
@@ -67,7 +65,7 @@ Labels in column A, values in column B, no header row:
 | parent_module | lgs_agronomist_sdk                                   |
 | fixtures      | lgs_agronomist_sdk.testing:create                    |
 
-- **service**: unique name, referenced by the tests worksheet's `service` column
+- **service**: name of the service, shown in the report
 - **repo**: git URL to clone
 - **parent_module**: Python module to import from the repo
 - **fixtures**: optional `package.module:function` in the service's repo that

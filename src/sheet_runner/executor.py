@@ -79,24 +79,20 @@ def _background(cells: str, colour: dict[str, float]) -> CellFormat:
     return {"range": cells, "format": {"backgroundColor": colour}}
 
 
-def process_worksheet(
-    worksheet: gspread.Worksheet, services: dict[str, ServiceConfig]
-) -> dict[str, Any]:
-    """Process all tests in a worksheet. Each row names its service in the `service` column.
+def process_worksheet(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[str, Any]:
+    """Process all tests in a worksheet against the spreadsheet's service.
 
     Returns result dict.
     """
-    # setup_repo puts each service's repo and venv on sys.path for the run; undo that after.
+    # setup_repo puts the service's repo and venv on sys.path for the run; undo that after.
     original_path = sys.path.copy()
     try:
-        return _process_rows(worksheet, services)
+        return _process_rows(worksheet, service)
     finally:
         sys.path[:] = original_path
 
 
-def _process_rows(
-    worksheet: gspread.Worksheet, services: dict[str, ServiceConfig]
-) -> dict[str, Any]:
+def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[str, Any]:
     records = worksheet.get_all_records()
 
     if not records:
@@ -111,10 +107,9 @@ def _process_rows(
     headers = list(records[0].keys())
     status_col = headers.index("status") + 1
 
-    # Set up each service the rows use once per run (clone/pull, install, import).
+    # Set up the service once per run (clone/pull, install, import).
     # A setup failure is not a test failure, so it propagates and stops the run.
-    used = {str(r["service"]).strip() for r in records}
-    repos = {name: repo_manager.setup_repo(services[name]) for name in used if name in services}
+    repo = repo_manager.setup_repo(service)
 
     passed = 0
     failed = 0
@@ -123,19 +118,13 @@ def _process_rows(
     for i, record in enumerate(records):
         row = i + 2
         test_name = record["test_name"]
-        service_name = str(record["service"]).strip()
         function = str(record["function"])
         input_val = str(record["input"])
         expected = str(record["expected"])
 
         bad_column: str | None = None
         try:
-            service = services.get(service_name)
-            if service is None:
-                raise BadCell("service", f"unknown service '{service_name}'")
-            success, message, actual = run_test(
-                service, repos[service_name], function, input_val, expected
-            )
+            success, message, actual = run_test(service, repo, function, input_val, expected)
         except BadCell as e:
             success, message, actual = False, f"ERROR: {e}", None
             bad_column = e.column
@@ -160,7 +149,7 @@ def _process_rows(
         details.append(
             {
                 "test_name": test_name,
-                "service": service_name,
+                "service": service.name,
                 "function": function,
                 "input": input_val,
                 "expected": expected,

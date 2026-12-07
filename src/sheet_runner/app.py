@@ -53,7 +53,7 @@ class RunResult(BaseModel):
 
 @app.post("/run", response_model=RunResult)
 async def run_tests(request: RunRequest):
-    """Run all tests on the tests worksheet using the services on the config worksheet."""
+    """Run all tests on the tests worksheet against the service on the config worksheet."""
     spreadsheet_id = request.spreadsheet_id or os.getenv("SPREADSHEET_ID")
 
     if not spreadsheet_id:
@@ -68,12 +68,12 @@ async def run_tests(request: RunRequest):
         raise HTTPException(404, f"Spreadsheet not found: {spreadsheet_id}")
 
     try:
-        services = load_service_config(spreadsheet)
+        service = load_service_config(spreadsheet)
     except (ValueError, gspread.WorksheetNotFound) as e:
         raise HTTPException(400, f"Invalid config worksheet: {e}")
 
     worksheet = spreadsheet.get_worksheet(TESTS_WORKSHEET_INDEX)
-    result = process_worksheet(worksheet, services)
+    result = process_worksheet(worksheet, service)
 
     # Generate the report HTML string
     html_report = generate_html_report(result)

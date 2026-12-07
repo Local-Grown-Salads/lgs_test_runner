@@ -80,11 +80,10 @@ def parse_service_config(rows: list[list[str]]) -> ServiceConfig:
     return ServiceConfig(values["service"], values["repo"], values["parent_module"], fixtures)
 
 
-def load_service_config(spreadsheet: gspread.Spreadsheet) -> dict[str, ServiceConfig]:
-    """Read service configs from the config worksheet."""
+def load_service_config(spreadsheet: gspread.Spreadsheet) -> ServiceConfig:
+    """Read the spreadsheet's service config from the config worksheet."""
     worksheet = spreadsheet.get_worksheet(CONFIG_WORKSHEET_INDEX)
-    service = parse_service_config(worksheet.get_all_values())
-    return {service.name: service}
+    return parse_service_config(worksheet.get_all_values())
 
 
 def get_sheets_client() -> gspread.Client:

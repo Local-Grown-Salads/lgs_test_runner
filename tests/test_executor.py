@@ -14,8 +14,8 @@ SDK = ServiceConfig("SDK", "git@github.com:org/sdk.git", "sdk", None)
 
 REPO = PreparedRepo(ModuleType("sdk"), Path("venv"), Path("repo"))
 
-# Columns: A test_name, B service, C function, D input, E expected, F status
-ROW_2 = "A2:F2"
+# Columns: A test_name, B function, C input, D expected, E status
+ROW_2 = "A2:E2"
 
 
 class FakeWorksheet:
@@ -42,10 +42,9 @@ def stub_setup_repo(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(executor.repo_manager, "setup_repo", lambda _service: REPO)
 
 
-def row(service: str) -> dict[str, Any]:
+def row() -> dict[str, Any]:
     return {
         "test_name": "t",
-        "service": service,
         "function": "f",
         "input": "1",
         "expected": "1",
@@ -53,7 +52,7 @@ def row(service: str) -> dict[str, Any]:
     }
 
 
-def test_rows_dispatch_to_their_service(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rows_run_against_the_config_service(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[ServiceConfig] = []
 
     def fake_run_test(service: ServiceConfig, *_: str) -> tuple[bool, str, Any]:
@@ -61,43 +60,33 @@ def test_rows_dispatch_to_their_service(monkeypatch: pytest.MonkeyPatch) -> None
         return True, "PASS", 1
 
     monkeypatch.setattr(executor, "run_test", fake_run_test)
-    ws = FakeWorksheet([row("SDK"), row("SDK")])
+    ws = FakeWorksheet([row(), row()])
 
-    result = executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
+    result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert seen == [SDK, SDK]
     assert result["passed"] == 2
-    assert ws.cells == {(2, 6): "PASS", (3, 6): "PASS"}
+    assert ws.cells == {(2, 5): "PASS", (3, 5): "PASS"}
 
 
 def test_passing_row_clears_old_colours(monkeypatch: pytest.MonkeyPatch) -> None:
     # A rerun after fixing a bad cell: the row is reset, then the status goes green.
     monkeypatch.setattr(executor, "run_test", lambda *_: (True, "PASS", 1))
-    ws = FakeWorksheet([row("SDK")])
+    ws = FakeWorksheet([row()])
 
-    executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
+    executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
-    assert ws.formats == [(ROW_2, WHITE), ("F2", GREEN)]
+    assert ws.formats == [(ROW_2, WHITE), ("E2", GREEN)]
 
 
 def test_wrong_answer_colours_only_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(executor, "run_test", lambda *_: (False, "expected 1, got 2", 2))
-    ws = FakeWorksheet([row("SDK")])
+    ws = FakeWorksheet([row()])
 
-    executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
+    executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
-    assert ws.cells == {(2, 6): "FAIL"}
-    assert ws.formats == [(ROW_2, WHITE), ("F2", RED)]
-
-
-def test_unknown_service_colours_service_cell() -> None:
-    ws = FakeWorksheet([row("Missing")])
-
-    result = executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
-
-    assert result["failed"] == 1
-    assert result["details"][0]["message"] == "ERROR: unknown service 'Missing'"
-    assert ws.formats == [(ROW_2, WHITE), ("F2", RED), ("B2", RED)]
+    assert ws.cells == {(2, 5): "FAIL"}
+    assert ws.formats == [(ROW_2, WHITE), ("E2", RED)]
 
 
 def test_unresolved_function_colours_function_cell(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -105,12 +94,12 @@ def test_unresolved_function_colours_function_cell(monkeypatch: pytest.MonkeyPat
         raise UnresolvedFunction("'Client' has no attribute 'get_prodcut_by'")
 
     monkeypatch.setattr(executor.repo_manager, "get_function", fake_get_function)
-    ws = FakeWorksheet([row("SDK")])
+    ws = FakeWorksheet([row()])
 
-    result = executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
+    result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert result["details"][0]["message"].startswith("ERROR: function not found:")
-    assert ws.formats == [(ROW_2, WHITE), ("F2", RED), ("C2", RED)]
+    assert ws.formats == [(ROW_2, WHITE), ("E2", RED), ("B2", RED)]
 
 
 def test_input_not_matching_parameters_colours_input_cell(
@@ -128,13 +117,13 @@ def test_input_not_matching_parameters_colours_input_cell(
         "get_function",
         lambda *_: repo_manager.TestContext(func=get_product_by),
     )
-    ws = FakeWorksheet([{**row("SDK"), "input": '"TEST-001", 2'}])
+    ws = FakeWorksheet([{**row(), "input": '"TEST-001", 2'}])
 
-    result = executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
+    result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert called == []
     assert result["details"][0]["message"].startswith("ERROR: invalid input:")
-    assert ws.formats == [(ROW_2, WHITE), ("F2", RED), ("D2", RED)]
+    assert ws.formats == [(ROW_2, WHITE), ("E2", RED), ("C2", RED)]
 
 
 def test_error_inside_function_is_an_ordinary_fail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -145,9 +134,9 @@ def test_error_inside_function_is_an_ordinary_fail(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(
         executor.repo_manager, "get_function", lambda *_: repo_manager.TestContext(func=broken)
     )
-    ws = FakeWorksheet([row("SDK")])
+    ws = FakeWorksheet([row()])
 
-    result = executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
+    result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert result["details"][0]["message"] == "ERROR: bug inside the SDK"
-    assert ws.formats == [(ROW_2, WHITE), ("F2", RED)]
+    assert ws.formats == [(ROW_2, WHITE), ("E2", RED)]
