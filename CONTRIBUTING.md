@@ -58,9 +58,8 @@ docker compose logs -f test-runner
 docker compose down -v
 ```
 
-This spins up:
-- PostgreSQL with test schema (`Agronomist SDK/init.sql`)
-- Test runner connected to the database
+This spins up the test runner, connected to the database in `DATABASE_URL`
+from your `.env` (see `.env.example`).
 
 ### Standalone (No Database)
 
@@ -76,11 +75,8 @@ docker run -p 8000:8000 \
 
 ## Service Fixtures
 
-Fixtures live in each project's own repo, not here. See "Adding a fixture to
-your project" in the README.
-
-`Agronomist SDK/` holds only `init.sql`, the seed data for the local `db`
-service in `docker-compose.yml`.
+Fixtures live in each project's own repo, not here. See
+[Adding a fixture to your project](README.md#adding-a-fixture-to-your-project).
 
 ## Deployment
 
