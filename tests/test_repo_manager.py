@@ -23,9 +23,7 @@ class FakeClient:
         self.closed += 1
 
 
-def manager_with(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fixture: Any
-) -> RepoManager:
+def manager_with(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fixture: Any) -> RepoManager:
     """A RepoManager that skips clone/install and returns `fixture` from the factory."""
     manager = RepoManager(cache_dir=str(tmp_path))
 
