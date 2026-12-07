@@ -66,7 +66,7 @@ def process_worksheet(
         row = i + 2
         test_name = record["test_name"]
         service_name = str(record["service"]).strip()
-        function = record["function"]
+        function = str(record["function"])
         input_val = str(record["input"])
         expected = str(record["expected"])
 
