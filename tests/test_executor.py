@@ -140,3 +140,25 @@ def test_error_inside_function_is_an_ordinary_fail(monkeypatch: pytest.MonkeyPat
 
     assert result["details"][0]["message"] == "ERROR: bug inside the SDK"
     assert ws.formats == [(ROW_2, WHITE), ("E2", RED)]
+
+
+def test_error_matching_expected_message_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Like the SDK's APIError: str() adds a badge, the raised message doesn't have one.
+    class BadgedError(Exception):
+        def __str__(self) -> str:
+            return f"[ERROR 404] {self.args[0]}"
+
+    def get_product_by(_product_id: str) -> None:
+        raise BadgedError("product not found")
+
+    monkeypatch.setattr(
+        executor.repo_manager,
+        "get_function",
+        lambda *_: repo_manager.TestContext(func=get_product_by),
+    )
+    ws = FakeWorksheet([{**row(), "expected": "product not found"}])
+
+    result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
+
+    assert result["passed"] == 1
+    assert ws.formats == [(ROW_2, WHITE), ("E2", GREEN)]

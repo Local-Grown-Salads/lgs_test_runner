@@ -68,6 +68,11 @@ def run_test(
     except BadCell:
         raise
     except Exception as e:
+        # A row can expect an error: compare the message the exception was raised with
+        # (args[0]), not str(e), which some SDK errors prefix with a badge like "[ERROR 404]".
+        error_message = str(e.args[0]) if len(e.args) == 1 else str(e)
+        if normalize_value(error_message) == normalize_value(expected_str):
+            return True, "PASS", error_message
         return False, f"ERROR: {e}", None
     finally:
         if ctx:
