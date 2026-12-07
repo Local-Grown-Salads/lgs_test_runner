@@ -9,7 +9,7 @@ import gspread
 from gspread.worksheet import CellFormat
 from jinja2 import Environment, FileSystemLoader
 
-from sheet_runner.repo_manager import RepoManager, UnresolvedFunction
+from sheet_runner.repo_manager import PreparedRepo, RepoManager, UnresolvedFunction
 from sheet_runner.sheets import GREEN, RED, WHITE, ServiceConfig, normalize_value, parse_input
 
 # Global repo manager instance
@@ -37,7 +37,11 @@ def _check_arguments(func: Any, args: list[Any]) -> None:
 
 
 def run_test(
-    service: ServiceConfig, func_name: str, input_str: str, expected_str: str
+    service: ServiceConfig,
+    repo: PreparedRepo,
+    func_name: str,
+    input_str: str,
+    expected_str: str,
 ) -> tuple[bool, str, Any]:
     """Run a single test. Returns (passed, message, actual_result).
 
@@ -47,7 +51,7 @@ def run_test(
     ctx = None
     try:
         try:
-            ctx = repo_manager.get_function(service, func_name)
+            ctx = repo_manager.get_function(service, repo, func_name)
         except UnresolvedFunction as e:
             raise BadCell("function", f"function not found: {e}") from e
         args = parse_input(input_str)
@@ -95,6 +99,11 @@ def process_worksheet(
     headers = list(records[0].keys())
     status_col = headers.index("status") + 1
 
+    # Set up each service the rows use once per run (clone/pull, install, import).
+    # A setup failure is not a test failure, so it propagates and stops the run.
+    used = {str(r["service"]).strip() for r in records}
+    repos = {name: repo_manager.setup_repo(services[name]) for name in used if name in services}
+
     passed = 0
     failed = 0
     details = []
@@ -112,7 +121,9 @@ def process_worksheet(
             service = services.get(service_name)
             if service is None:
                 raise BadCell("service", f"unknown service '{service_name}'")
-            success, message, actual = run_test(service, function, input_val, expected)
+            success, message, actual = run_test(
+                service, repos[service_name], function, input_val, expected
+            )
         except BadCell as e:
             success, message, actual = False, f"ERROR: {e}", None
             bad_column = e.column

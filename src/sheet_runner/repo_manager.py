@@ -22,6 +22,15 @@ class UnresolvedFunction(Exception):
     """The test's function name doesn't resolve to a callable on the module or fixture."""
 
 
+@dataclass(frozen=True)
+class PreparedRepo:
+    """A service's repo after clone/pull, dependency install and import."""
+
+    module: ModuleType
+    venv_path: Path
+    repo_path: Path
+
+
 @dataclass
 class TestContext:
     """Context for a single test invocation."""
@@ -161,8 +170,8 @@ class RepoManager:
             raise AttributeError(f"Fixture factory not found: {service.fixtures}")
         return factory()
 
-    def setup_repo(self, service: ServiceConfig) -> tuple[ModuleType, Path, Path]:
-        """Clone/pull repo, install deps, return (module, venv_path, repo_path)."""
+    def setup_repo(self, service: ServiceConfig) -> PreparedRepo:
+        """Clone/pull repo, install deps and import the module. Call once per run."""
         repo_url = service.repo
         parent_module = service.parent_module
         repo_path = self._repo_path(repo_url)
@@ -181,9 +190,7 @@ class RepoManager:
         key = (repo_url, parent_module)
         if key not in self._modules:
             self._modules[key] = self._import_module(repo_path, parent_module, venv_path)
-        module = self._modules[key]
-
-        return module, venv_path, repo_path
+        return PreparedRepo(self._modules[key], venv_path, repo_path)
 
     def _resolve_function(self, obj: Any, path: str) -> Callable[..., Any]:
         """Resolve a dotted path like 'assembly.get_product_by' to a callable."""
@@ -195,16 +202,16 @@ class RepoManager:
             raise UnresolvedFunction(f"'{path}' is not callable")
         return obj
 
-    def get_function(self, service: ServiceConfig, func_name: str) -> TestContext:
-        """Get a function from a repo's module or a fresh fixture instance.
+    def get_function(
+        self, service: ServiceConfig, repo: PreparedRepo, func_name: str
+    ) -> TestContext:
+        """Get a function from a prepared repo's module or a fresh fixture instance.
 
         Supports dotted paths like 'assembly.get_product_by' for nested attributes.
         Returns TestContext with the callable and optional fixture for teardown.
         """
-        module, venv_path, repo_path = self.setup_repo(service)
-
         # Create fresh fixture for this test
-        fixture = self._create_fixture(service, venv_path, repo_path)
+        fixture = self._create_fixture(service, repo.venv_path, repo.repo_path)
 
         # If fixture exists, resolve method from fixture instance
         if fixture is not None:
@@ -218,4 +225,4 @@ class RepoManager:
             return TestContext(func=method, fixture=fixture)
 
         # Otherwise, resolve from module
-        return TestContext(func=self._resolve_function(module, func_name))
+        return TestContext(func=self._resolve_function(repo.module, func_name))
