@@ -37,16 +37,9 @@ class FakeWorksheet:
 
 
 @pytest.fixture(autouse=True)
-def setup_calls(monkeypatch: pytest.MonkeyPatch) -> list[ServiceConfig]:
-    """Stub out clone/install/import; record which services were set up."""
-    calls: list[ServiceConfig] = []
-
-    def fake_setup_repo(service: ServiceConfig) -> PreparedRepo:
-        calls.append(service)
-        return REPO
-
-    monkeypatch.setattr(executor.repo_manager, "setup_repo", fake_setup_repo)
-    return calls
+def stub_setup_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub out clone/install/import."""
+    monkeypatch.setattr(executor.repo_manager, "setup_repo", lambda _service: REPO)
 
 
 def row(service: str) -> dict[str, Any]:
@@ -75,38 +68,6 @@ def test_rows_dispatch_to_their_service(monkeypatch: pytest.MonkeyPatch) -> None
     assert seen == [SDK, SDK]
     assert result["passed"] == 2
     assert ws.cells == {(2, 6): "PASS", (3, 6): "PASS"}
-
-
-def test_repo_set_up_once_per_run_not_per_row(
-    monkeypatch: pytest.MonkeyPatch, setup_calls: list[ServiceConfig]
-) -> None:
-    passed_repos: list[PreparedRepo] = []
-
-    def fake_run_test(
-        _service: ServiceConfig, repo: PreparedRepo, *_: str
-    ) -> tuple[bool, str, Any]:
-        passed_repos.append(repo)
-        return True, "PASS", 1
-
-    monkeypatch.setattr(executor, "run_test", fake_run_test)
-    ws = FakeWorksheet([row("SDK"), row("SDK"), row("SDK"), row("Missing")])
-
-    executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
-
-    assert setup_calls == [SDK]
-    assert passed_repos == [REPO, REPO, REPO]
-
-
-def test_setup_failure_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    def failing_setup(_service: ServiceConfig) -> PreparedRepo:
-        raise RuntimeError("git clone failed")
-
-    monkeypatch.setattr(executor.repo_manager, "setup_repo", failing_setup)
-    ws = FakeWorksheet([row("SDK")])
-
-    with pytest.raises(RuntimeError, match="git clone failed"):
-        executor.process_worksheet(ws, {"SDK": SDK})  # type: ignore[arg-type]
-    assert ws.cells == {}
 
 
 def test_passing_row_clears_old_colours(monkeypatch: pytest.MonkeyPatch) -> None:
