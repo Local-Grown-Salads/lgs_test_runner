@@ -1,4 +1,4 @@
-from sheet_runner.executor import generate_dashboard, generate_html_report
+from sheet_runner.executor import generate_dashboard_html, generate_html_report
 
 fake_results = {
     "passed": 1,
@@ -26,9 +26,9 @@ fake_results = {
 }
 
 # 1. Generate a test report
-report_file = generate_html_report(fake_results)
-print(f"✅ Report saved to: {report_file}")
+report_html = generate_html_report(fake_results)
+print(f"✅ Report rendered: {len(report_html)} characters")
 
 # 2. Generate the dashboard
-dashboard_file = generate_dashboard()
-print(f"✅ Dashboard generated at: {dashboard_file}")
+dashboard_html = generate_dashboard_html()
+print(f"✅ Dashboard rendered: {len(dashboard_html)} characters")
