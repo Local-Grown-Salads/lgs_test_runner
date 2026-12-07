@@ -52,44 +52,57 @@ class TestExtractSpreadsheetId:
 
 
 class TestParseServiceConfig:
-    ROW = {
-        "service": "Agronomist SDK",
-        "repo": "git@github.com:org/agronomist-sdk.git",
-        "parent_module": "lgs_agronomist_sdk",
-        "fixtures": "lgs_agronomist_sdk.testing:create",
-    }
+    ROWS = [
+        ["service", "Agronomist SDK"],
+        ["repo", "git@github.com:org/agronomist-sdk.git"],
+        ["parent_module", "lgs_agronomist_sdk"],
+        ["fixtures", "lgs_agronomist_sdk.testing:create"],
+    ]
 
-    def test_single_row(self):
-        assert parse_service_config([self.ROW]) == {
-            "Agronomist SDK": ServiceConfig(
-                name="Agronomist SDK",
-                repo="git@github.com:org/agronomist-sdk.git",
-                parent_module="lgs_agronomist_sdk",
-                fixtures="lgs_agronomist_sdk.testing:create",
-            )
-        }
+    def with_value(self, label: str, value: str) -> list[list[str]]:
+        return [[k, value if k == label else v] for k, v in self.ROWS]
+
+    def test_valid(self):
+        assert parse_service_config(self.ROWS) == ServiceConfig(
+            name="Agronomist SDK",
+            repo="git@github.com:org/agronomist-sdk.git",
+            parent_module="lgs_agronomist_sdk",
+            fixtures="lgs_agronomist_sdk.testing:create",
+        )
 
     def test_empty_fixtures_is_none(self):
-        configs = parse_service_config([{**self.ROW, "fixtures": ""}])
-        assert configs["Agronomist SDK"].fixtures is None
+        assert parse_service_config(self.with_value("fixtures", "")).fixtures is None
 
-    def test_blank_rows_skipped(self):
-        blank = {"service": "", "repo": "", "parent_module": "", "fixtures": ""}
-        assert list(parse_service_config([blank, self.ROW, blank])) == ["Agronomist SDK"]
+    def test_blank_rows_and_padding_skipped(self):
+        rows = [["", ""], *[[k, v, ""] for k, v in self.ROWS], [""]]
+        assert parse_service_config(rows).name == "Agronomist SDK"
 
-    def test_missing_column(self):
-        row = {k: v for k, v in self.ROW.items() if k != "parent_module"}
-        with pytest.raises(ValueError, match="missing columns"):
-            parse_service_config([row])
+    def test_missing_label(self):
+        rows = [r for r in self.ROWS if r[0] != "parent_module"]
+        with pytest.raises(ValueError, match="missing labels"):
+            parse_service_config(rows)
+
+    def test_unknown_label(self):
+        with pytest.raises(ValueError, match="unknown label 'repository'"):
+            parse_service_config([*self.ROWS, ["repository", "x"]])
+
+    def test_duplicate_label(self):
+        with pytest.raises(ValueError, match="duplicate label 'repo'"):
+            parse_service_config([*self.ROWS, ["repo", "x"]])
+
+    def test_value_without_label(self):
+        with pytest.raises(ValueError, match="row 5: value 'x' has no label"):
+            parse_service_config([*self.ROWS, ["", "x"]])
+
+    def test_second_service_column_rejected(self):
+        rows = [[*self.ROWS[0], "Other SDK"], *self.ROWS[1:]]
+        with pytest.raises(ValueError, match="row 1: only columns A and B"):
+            parse_service_config(rows)
 
     def test_missing_required_value(self):
-        with pytest.raises(ValueError, match="row 2"):
-            parse_service_config([{**self.ROW, "repo": ""}])
+        with pytest.raises(ValueError, match="'repo'"):
+            parse_service_config(self.with_value("repo", ""))
 
     def test_fixtures_must_be_import_path(self):
         with pytest.raises(ValueError, match="package.module:function"):
-            parse_service_config([{**self.ROW, "fixtures": "Agronomist SDK/fixtures.py"}])
-
-    def test_duplicate_service(self):
-        with pytest.raises(ValueError, match="duplicate service"):
-            parse_service_config([self.ROW, self.ROW])
+            parse_service_config(self.with_value("fixtures", "Agronomist SDK/fixtures.py"))

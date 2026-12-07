@@ -58,9 +58,14 @@ The spreadsheet has two worksheets, identified by position (names don't matter):
 
 ### Config worksheet
 
-| service        | repo                                                 | parent_module      | fixtures                          |
-| -------------- | ---------------------------------------------------- | ------------------ | --------------------------------- |
-| Agronomist SDK | git@github.com:Local-Grown-Salads/agronomist-sdk.git | lgs_agronomist_sdk | lgs_agronomist_sdk.testing:create |
+Labels in column A, values in column B, no header row:
+
+|               |                                                      |
+| ------------- | ---------------------------------------------------- |
+| service       | Agronomist SDK                                       |
+| repo          | git@github.com:Local-Grown-Salads/agronomist-sdk.git |
+| parent_module | lgs_agronomist_sdk                                   |
+| fixtures      | lgs_agronomist_sdk.testing:create                    |
 
 - **service**: unique name, referenced by the tests worksheet's `service` column
 - **repo**: git URL to clone

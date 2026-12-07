@@ -21,12 +21,12 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 # Spreadsheet layout: tests on the first worksheet, service config on the second.
 TESTS_WORKSHEET_INDEX = 0
 CONFIG_WORKSHEET_INDEX = 1
-CONFIG_COLUMNS = ("service", "repo", "parent_module", "fixtures")
+CONFIG_LABELS = ("service", "repo", "parent_module", "fixtures")
 
 
 @dataclass(frozen=True)
 class ServiceConfig:
-    """One row of the config worksheet."""
+    """The service described by the config worksheet."""
 
     name: str
     repo: str
@@ -34,45 +34,56 @@ class ServiceConfig:
     fixtures: str | None
 
 
-def parse_service_config(records: list[dict[str, Any]]) -> dict[str, ServiceConfig]:
-    """Build service configs from config worksheet rows.
+def parse_service_config(rows: list[list[str]]) -> ServiceConfig:
+    """Build the service config from config worksheet rows.
 
-    Raises ValueError on missing columns, missing required values, or duplicate services.
+    Each row is a label in column A and its value in column B. Blank rows are skipped.
+    Raises ValueError on unknown, repeated or missing labels, missing required values,
+    or anything past column B.
     """
-    configs: dict[str, ServiceConfig] = {}
-    for i, record in enumerate(records):
-        row = i + 2  # header is row 1
-        missing_cols = [c for c in CONFIG_COLUMNS if c not in record]
-        if missing_cols:
-            raise ValueError(f"Config sheet is missing columns: {missing_cols}")
+    values: dict[str, str] = {}
+    for i, cells in enumerate(rows):
+        row = i + 1
+        label = cells[0].strip() if cells else ""
+        value = cells[1].strip() if len(cells) > 1 else ""
 
-        name = str(record["service"]).strip()
-        repo = str(record["repo"]).strip()
-        parent_module = str(record["parent_module"]).strip()
-        fixtures = str(record["fixtures"]).strip() or None
-
-        if not name and not repo and not parent_module and not fixtures:
+        if any(c.strip() for c in cells[2:]):
+            raise ValueError(f"Config sheet row {row}: only columns A and B are read")
+        if not label:
+            if value:
+                raise ValueError(f"Config sheet row {row}: value '{value}' has no label")
             continue  # blank row
-        if not name or not repo or not parent_module:
+        if label not in CONFIG_LABELS:
             raise ValueError(
-                f"Config sheet row {row}: service, repo and parent_module are required"
+                f"Config sheet row {row}: unknown label '{label}', "
+                f"expected one of {list(CONFIG_LABELS)}"
             )
-        if fixtures is not None and not re.fullmatch(r"[\w.]+:\w+", fixtures):
-            raise ValueError(
-                f"Config sheet row {row}: fixtures must look like 'package.module:function', "
-                f"got '{fixtures}'"
-            )
-        if name in configs:
-            raise ValueError(f"Config sheet row {row}: duplicate service '{name}'")
+        if label in values:
+            raise ValueError(f"Config sheet row {row}: duplicate label '{label}'")
+        values[label] = value
 
-        configs[name] = ServiceConfig(name, repo, parent_module, fixtures)
-    return configs
+    missing = [label for label in CONFIG_LABELS if label not in values]
+    if missing:
+        raise ValueError(f"Config sheet is missing labels: {missing}")
+
+    empty = [label for label in ("service", "repo", "parent_module") if not values[label]]
+    if empty:
+        raise ValueError(f"Config sheet: {empty} must have a value")
+
+    fixtures = values["fixtures"] or None
+    if fixtures is not None and not re.fullmatch(r"[\w.]+:\w+", fixtures):
+        raise ValueError(
+            f"Config sheet: fixtures must look like 'package.module:function', got '{fixtures}'"
+        )
+
+    return ServiceConfig(values["service"], values["repo"], values["parent_module"], fixtures)
 
 
 def load_service_config(spreadsheet: gspread.Spreadsheet) -> dict[str, ServiceConfig]:
     """Read service configs from the config worksheet."""
     worksheet = spreadsheet.get_worksheet(CONFIG_WORKSHEET_INDEX)
-    return parse_service_config(worksheet.get_all_records())
+    service = parse_service_config(worksheet.get_all_values())
+    return {service.name: service}
 
 
 def get_sheets_client() -> gspread.Client:
