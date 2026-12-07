@@ -1,17 +1,39 @@
 """Test execution logic."""
 
 import datetime
+import inspect
 from pathlib import Path
 from typing import Any
 
 import gspread
+from gspread.worksheet import CellFormat
 from jinja2 import Environment, FileSystemLoader
 
 from sheet_runner.repo_manager import RepoManager, UnresolvedFunction
-from sheet_runner.sheets import GREEN, RED, ServiceConfig, normalize_value, parse_input
+from sheet_runner.sheets import GREEN, RED, WHITE, ServiceConfig, normalize_value, parse_input
 
 # Global repo manager instance
 repo_manager = RepoManager()
+
+
+class BadCell(Exception):
+    """A test row's cell is invalid; `column` names the tests-worksheet column to colour."""
+
+    def __init__(self, column: str, message: str) -> None:
+        super().__init__(message)
+        self.column = column
+
+
+def _check_arguments(func: Any, args: list[Any]) -> None:
+    """Raise BadCell("input") if args don't fit func's parameters."""
+    try:
+        signature = inspect.signature(func)
+    except ValueError:
+        return  # no introspectable signature (some builtins); let the call decide
+    try:
+        signature.bind(*args)
+    except TypeError as e:
+        raise BadCell("input", f"invalid input: {e}") from e
 
 
 def run_test(
@@ -19,13 +41,17 @@ def run_test(
 ) -> tuple[bool, str, Any]:
     """Run a single test. Returns (passed, message, actual_result).
 
-    Raises UnresolvedFunction when func_name doesn't resolve, so the caller can mark
-    that row differently from a failing test.
+    Raises BadCell when the function name doesn't resolve or the input doesn't fit
+    the function's parameters, so the caller can colour that cell.
     """
     ctx = None
     try:
-        ctx = repo_manager.get_function(service, func_name)
+        try:
+            ctx = repo_manager.get_function(service, func_name)
+        except UnresolvedFunction as e:
+            raise BadCell("function", f"function not found: {e}") from e
         args = parse_input(input_str)
+        _check_arguments(ctx.func, args)
         result = ctx.func(*args)
         expected = normalize_value(expected_str)
         result_normalized = normalize_value(str(result))
@@ -34,13 +60,18 @@ def run_test(
             return True, "PASS", result
         else:
             return False, f"expected {expected}, got {result}", result
-    except UnresolvedFunction:
+    except BadCell:
         raise
     except Exception as e:
         return False, f"ERROR: {e}", None
     finally:
         if ctx:
             ctx.teardown()
+
+
+def _background(cells: str, colour: dict[str, float]) -> CellFormat:
+    """A batch_format entry setting the background colour of `cells` (A1 notation)."""
+    return {"range": cells, "format": {"backgroundColor": colour}}
 
 
 def process_worksheet(
@@ -76,28 +107,27 @@ def process_worksheet(
         input_val = str(record["input"])
         expected = str(record["expected"])
 
-        unresolved = False
-        service = services.get(service_name)
-        if service is None:
-            success, message, actual = False, f"ERROR: unknown service '{service_name}'", None
-        else:
-            try:
-                success, message, actual = run_test(service, function, input_val, expected)
-            except UnresolvedFunction as e:
-                success, message, actual = False, f"ERROR: function not found: {e}", None
-                unresolved = True
+        bad_column: str | None = None
+        try:
+            service = services.get(service_name)
+            if service is None:
+                raise BadCell("service", f"unknown service '{service_name}'")
+            success, message, actual = run_test(service, function, input_val, expected)
+        except BadCell as e:
+            success, message, actual = False, f"ERROR: {e}", None
+            bad_column = e.column
 
-        # Update sheet: a failing test colours its status cell; a function that
-        # doesn't resolve colours the whole row.
+        # Update sheet. Clear the row's colours from the previous run, colour the
+        # status cell, then colour the cell that caused the error, if any.
         worksheet.update_cell(row, status_col, "PASS" if success else "FAIL")
-        if unresolved:
-            cells = (
-                f"{gspread.utils.rowcol_to_a1(row, 1)}:"
-                f"{gspread.utils.rowcol_to_a1(row, len(headers))}"
-            )
-        else:
-            cells = gspread.utils.rowcol_to_a1(row, status_col)
-        worksheet.format(cells, {"backgroundColor": GREEN if success else RED})
+        a1 = gspread.utils.rowcol_to_a1
+        formats = [
+            _background(f"{a1(row, 1)}:{a1(row, len(headers))}", WHITE),
+            _background(a1(row, status_col), GREEN if success else RED),
+        ]
+        if bad_column is not None:
+            formats.append(_background(a1(row, headers.index(bad_column) + 1), RED))
+        worksheet.batch_format(formats)
 
         if success:
             passed += 1

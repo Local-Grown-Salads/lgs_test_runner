@@ -14,6 +14,7 @@ from google.oauth2.service_account import Credentials as ServiceAccountCredentia
 # Colors for status cells
 GREEN = {"red": 0.7, "green": 0.9, "blue": 0.7}
 RED = {"red": 0.95, "green": 0.7, "blue": 0.7}
+WHITE = {"red": 1.0, "green": 1.0, "blue": 1.0}
 
 TOKEN_FILE = "token.json"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
