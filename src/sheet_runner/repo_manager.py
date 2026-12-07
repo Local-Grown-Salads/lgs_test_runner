@@ -168,19 +168,13 @@ class RepoManager:
         self._activate(repo_path, venv_path)
         return importlib.import_module(parent_module)
 
-    def _create_fixture(self, service: ServiceConfig, venv_path: Path, repo_path: Path) -> Any:
-        """Call the service's fixture factory ("module:function") and return a fresh instance.
-
-        Returns None when the service has no fixture.
-        """
-        if not service.fixtures:
-            return None
-
-        module_name, func_name = service.fixtures.split(":")
+    def _create_fixture(self, factory_path: str, venv_path: Path, repo_path: Path) -> Any:
+        """Call a fixture factory ("module:function") and return a fresh instance."""
+        module_name, func_name = factory_path.split(":")
         module = self._import_module(repo_path, module_name, venv_path)
         factory = getattr(module, func_name, None)
         if not callable(factory):
-            raise AttributeError(f"Fixture factory not found: {service.fixtures}")
+            raise AttributeError(f"Fixture factory not found: {factory_path}")
         return factory()
 
     def setup_repo(self, service: ServiceConfig) -> PreparedRepo:
@@ -222,26 +216,30 @@ class RepoManager:
         return obj
 
     def get_function(
-        self, service: ServiceConfig, repo: PreparedRepo, func_name: str
+        self,
+        service: ServiceConfig,
+        repo: PreparedRepo,
+        func_name: str,
+        fixture_name: str | None,
     ) -> TestContext:
-        """Get a function from a prepared repo's module or a fresh fixture instance.
+        """Get a function from the repo's module, or from a fresh instance of a named fixture.
 
+        With no fixture_name, func_name is resolved on the module and no fixture is created.
         Supports dotted paths like 'assembly.get_product_by' for nested attributes.
         Returns TestContext with the callable and optional fixture for teardown.
+        Raises KeyError if fixture_name isn't one of the service's fixtures.
         """
-        # Create fresh fixture for this test
-        fixture = self._create_fixture(service, repo.venv_path, repo.repo_path)
+        if fixture_name is None:
+            return TestContext(func=self._resolve_function(repo.module, func_name))
 
-        # If fixture exists, resolve method from fixture instance
-        if fixture is not None:
-            # The caller can only tear down a fixture it receives, so close it here if
-            # resolving the method fails, then let the error propagate.
-            try:
-                method = self._resolve_function(fixture, func_name)
-            except BaseException:
-                close_fixture(fixture)
-                raise
-            return TestContext(func=method, fixture=fixture)
-
-        # Otherwise, resolve from module
-        return TestContext(func=self._resolve_function(repo.module, func_name))
+        fixture = self._create_fixture(
+            service.fixtures[fixture_name], repo.venv_path, repo.repo_path
+        )
+        # The caller can only tear down a fixture it receives, so close it here if
+        # resolving the method fails, then let the error propagate.
+        try:
+            method = self._resolve_function(fixture, func_name)
+        except BaseException:
+            close_fixture(fixture)
+            raise
+        return TestContext(func=method, fixture=fixture)

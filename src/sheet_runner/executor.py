@@ -40,19 +40,27 @@ def _check_arguments(func: Any, args: list[Any]) -> None:
 def run_test(
     service: ServiceConfig,
     repo: PreparedRepo,
+    fixture_name: str | None,
     func_name: str,
     input_str: str,
     expected_str: str,
 ) -> tuple[bool, str, Any]:
     """Run a single test. Returns (passed, message, actual_result).
 
-    Raises BadCell when the function name doesn't resolve or the input doesn't fit
-    the function's parameters, so the caller can colour that cell.
+    fixture_name picks one of the service's fixtures to call func_name on; None calls
+    func_name on the module. Raises BadCell when the fixture name is unknown, the function
+    name doesn't resolve or the input doesn't fit the function's parameters, so the caller
+    can colour that cell.
     """
+    if fixture_name is not None and fixture_name not in service.fixtures:
+        raise BadCell(
+            "fixture",
+            f"unknown fixture '{fixture_name}', expected one of {list(service.fixtures)}",
+        )
     ctx = None
     try:
         try:
-            ctx = repo_manager.get_function(service, repo, func_name)
+            ctx = repo_manager.get_function(service, repo, func_name, fixture_name)
         except UnresolvedFunction as e:
             raise BadCell("function", f"function not found: {e}") from e
         args = parse_input(input_str)
@@ -124,13 +132,16 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
     for i, record in enumerate(records):
         row = i + 2
         test_name = record["test_name"]
+        fixture = str(record["fixture"]).strip() or None
         function = str(record["function"])
         input_val = str(record["input"])
         expected = str(record["expected"])
 
         bad_column: str | None = None
         try:
-            success, message, actual = run_test(service, repo, function, input_val, expected)
+            success, message, actual = run_test(
+                service, repo, fixture, function, input_val, expected
+            )
         except BadCell as e:
             success, message, actual = False, f"ERROR: {e}", None
             bad_column = e.column
@@ -156,6 +167,7 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
             {
                 "test_name": test_name,
                 "service": service.name,
+                "fixture": fixture,
                 "function": function,
                 "input": input_val,
                 "expected": expected,

@@ -10,12 +10,12 @@ from sheet_runner import executor, repo_manager
 from sheet_runner.repo_manager import PreparedRepo, UnresolvedFunction
 from sheet_runner.sheets import GREEN, RED, WHITE, ServiceConfig
 
-SDK = ServiceConfig("SDK", "git@github.com:org/sdk.git", "sdk", None)
+SDK = ServiceConfig("SDK", "git@github.com:org/sdk.git", "sdk", {"client": "sdk.testing:create"})
 
 REPO = PreparedRepo(ModuleType("sdk"), Path("venv"), Path("repo"))
 
-# Columns: A test_name, B function, C input, D expected, E status
-ROW_2 = "A2:E2"
+# Columns: A test_name, B fixture, C function, D input, E expected, F status
+ROW_2 = "A2:F2"
 
 
 class FakeWorksheet:
@@ -45,6 +45,7 @@ def stub_setup_repo(monkeypatch: pytest.MonkeyPatch) -> None:
 def row() -> dict[str, Any]:
     return {
         "test_name": "t",
+        "fixture": "",
         "function": "f",
         "input": "1",
         "expected": "1",
@@ -66,7 +67,7 @@ def test_rows_run_against_the_config_service(monkeypatch: pytest.MonkeyPatch) ->
 
     assert seen == [SDK, SDK]
     assert result["passed"] == 2
-    assert ws.cells == {(2, 5): "PASS", (3, 5): "PASS"}
+    assert ws.cells == {(2, 6): "PASS", (3, 6): "PASS"}
 
 
 def test_passing_row_clears_old_colours(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,7 +77,7 @@ def test_passing_row_clears_old_colours(monkeypatch: pytest.MonkeyPatch) -> None
 
     executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
-    assert ws.formats == [(ROW_2, WHITE), ("E2", GREEN)]
+    assert ws.formats == [(ROW_2, WHITE), ("F2", GREEN)]
 
 
 def test_wrong_answer_colours_only_status(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,8 +86,8 @@ def test_wrong_answer_colours_only_status(monkeypatch: pytest.MonkeyPatch) -> No
 
     executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
-    assert ws.cells == {(2, 5): "FAIL"}
-    assert ws.formats == [(ROW_2, WHITE), ("E2", RED)]
+    assert ws.cells == {(2, 6): "FAIL"}
+    assert ws.formats == [(ROW_2, WHITE), ("F2", RED)]
 
 
 def test_unresolved_function_colours_function_cell(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,7 +100,7 @@ def test_unresolved_function_colours_function_cell(monkeypatch: pytest.MonkeyPat
     result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert result["details"][0]["message"].startswith("ERROR: function not found:")
-    assert ws.formats == [(ROW_2, WHITE), ("E2", RED), ("B2", RED)]
+    assert ws.formats == [(ROW_2, WHITE), ("F2", RED), ("C2", RED)]
 
 
 def test_input_not_matching_parameters_colours_input_cell(
@@ -123,7 +124,7 @@ def test_input_not_matching_parameters_colours_input_cell(
 
     assert called == []
     assert result["details"][0]["message"].startswith("ERROR: invalid input:")
-    assert ws.formats == [(ROW_2, WHITE), ("E2", RED), ("C2", RED)]
+    assert ws.formats == [(ROW_2, WHITE), ("F2", RED), ("D2", RED)]
 
 
 def test_error_inside_function_is_an_ordinary_fail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,7 +140,7 @@ def test_error_inside_function_is_an_ordinary_fail(monkeypatch: pytest.MonkeyPat
     result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert result["details"][0]["message"] == "ERROR: bug inside the SDK"
-    assert ws.formats == [(ROW_2, WHITE), ("E2", RED)]
+    assert ws.formats == [(ROW_2, WHITE), ("F2", RED)]
 
 
 def test_error_matching_expected_message_passes(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,4 +162,13 @@ def test_error_matching_expected_message_passes(monkeypatch: pytest.MonkeyPatch)
     result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
     assert result["passed"] == 1
-    assert ws.formats == [(ROW_2, WHITE), ("E2", GREEN)]
+    assert ws.formats == [(ROW_2, WHITE), ("F2", GREEN)]
+
+
+def test_unknown_fixture_colours_fixture_cell() -> None:
+    ws = FakeWorksheet([{**row(), "fixture": "clinet"}])
+
+    result = executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
+
+    assert result["details"][0]["message"].startswith("ERROR: unknown fixture 'clinet'")
+    assert ws.formats == [(ROW_2, WHITE), ("F2", RED), ("B2", RED)]

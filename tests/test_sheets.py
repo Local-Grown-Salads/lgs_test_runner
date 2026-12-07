@@ -56,7 +56,7 @@ class TestParseServiceConfig:
         ["service", "Agronomist SDK"],
         ["repo", "git@github.com:org/agronomist-sdk.git"],
         ["parent_module", "lgs_agronomist_sdk"],
-        ["fixtures", "lgs_agronomist_sdk.testing:create"],
+        ["fixture.client", "lgs_agronomist_sdk.testing:create"],
     ]
 
     def with_value(self, label: str, value: str) -> list[list[str]]:
@@ -67,11 +67,19 @@ class TestParseServiceConfig:
             name="Agronomist SDK",
             repo="git@github.com:org/agronomist-sdk.git",
             parent_module="lgs_agronomist_sdk",
-            fixtures="lgs_agronomist_sdk.testing:create",
+            fixtures={"client": "lgs_agronomist_sdk.testing:create"},
         )
 
-    def test_empty_fixtures_is_none(self):
-        assert parse_service_config(self.with_value("fixtures", "")).fixtures is None
+    def test_no_fixture_rows_is_empty(self):
+        rows = [r for r in self.ROWS if not r[0].startswith("fixture.")]
+        assert parse_service_config(rows).fixtures == {}
+
+    def test_several_fixtures(self):
+        rows = [*self.ROWS, ["fixture.async_client", "lgs_agronomist_sdk.testing:create_async"]]
+        assert parse_service_config(rows).fixtures == {
+            "client": "lgs_agronomist_sdk.testing:create",
+            "async_client": "lgs_agronomist_sdk.testing:create_async",
+        }
 
     def test_blank_rows_and_padding_skipped(self):
         rows = [["", ""], *[[k, v, ""] for k, v in self.ROWS], [""]]
@@ -105,4 +113,8 @@ class TestParseServiceConfig:
 
     def test_fixtures_must_be_import_path(self):
         with pytest.raises(ValueError, match="package.module:function"):
-            parse_service_config(self.with_value("fixtures", "Agronomist SDK/fixtures.py"))
+            parse_service_config(self.with_value("fixture.client", "Agronomist SDK/fixtures.py"))
+
+    def test_old_fixtures_label_rejected(self):
+        with pytest.raises(ValueError, match="unknown label 'fixtures'"):
+            parse_service_config([*self.ROWS, ["fixtures", "lgs_agronomist_sdk.testing:create"]])

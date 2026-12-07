@@ -10,7 +10,7 @@ import pytest
 from sheet_runner.repo_manager import PreparedRepo, RepoManager, UnresolvedFunction
 from sheet_runner.sheets import ServiceConfig
 
-SDK = ServiceConfig("SDK", "git@github.com:org/sdk.git", "sdk", "sdk.testing:create")
+SDK = ServiceConfig("SDK", "git@github.com:org/sdk.git", "sdk", {"client": "sdk.testing:create"})
 
 
 class FakeClient:
@@ -47,7 +47,7 @@ def test_fixture_closed_when_function_missing(
     manager = manager_with(monkeypatch, tmp_path, client)
 
     with pytest.raises(UnresolvedFunction, match="get_prodcut_by"):
-        manager.get_function(SDK, prepared(tmp_path), "assembly.get_prodcut_by")
+        manager.get_function(SDK, prepared(tmp_path), "assembly.get_prodcut_by", "client")
 
     assert client.closed == 1
 
@@ -59,7 +59,7 @@ def test_fixture_closed_when_attribute_not_callable(
     manager = manager_with(monkeypatch, tmp_path, client)
 
     with pytest.raises(UnresolvedFunction, match="not callable"):
-        manager.get_function(SDK, prepared(tmp_path), "assembly")
+        manager.get_function(SDK, prepared(tmp_path), "assembly", "client")
 
     assert client.closed == 1
 
@@ -70,7 +70,7 @@ def test_fixture_left_open_for_caller_on_success(
     client = FakeClient()
     manager = manager_with(monkeypatch, tmp_path, client)
 
-    ctx = manager.get_function(SDK, prepared(tmp_path), "assembly.get_product_by")
+    ctx = manager.get_function(SDK, prepared(tmp_path), "assembly.get_product_by", "client")
     assert ctx.func("TEST-001") == "TEST-001"
     assert client.closed == 0
 
@@ -93,10 +93,8 @@ def test_fixture_can_import_venv_dependency_lazily(
         "def create():\n    import lazyfix_dep\n    return lazyfix_dep.Client()\n"
     )
     (site_packages / "lazyfix_dep.py").write_text("class Client:\n    pass\n")
-    service = ServiceConfig(
-        "Lazy", "git@github.com:org/lazy.git", "lazyfix_pkg", "lazyfix_pkg:create"
+    fixture = RepoManager(cache_dir=str(tmp_path))._create_fixture(
+        "lazyfix_pkg:create", venv_path, repo_path
     )
-
-    fixture = RepoManager(cache_dir=str(tmp_path))._create_fixture(service, venv_path, repo_path)
 
     assert type(fixture).__name__ == "Client"
