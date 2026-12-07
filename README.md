@@ -76,6 +76,10 @@ Labels in column A, values in column B, no header row:
 
 The config is re-read on every run, so edits take effect immediately.
 
+To test a local checkout without editing the shared sheet, set `LOCAL_REPOS` in
+your `.env` (see `.env.example`). The sheet's `repo` is then cloned from that
+local path instead.
+
 **Examples:**
 
 ```

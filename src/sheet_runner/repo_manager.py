@@ -8,6 +8,7 @@ returns the object tests call methods on.
 """
 
 import importlib
+import os
 import re
 import subprocess
 import sys
@@ -49,6 +50,24 @@ def close_fixture(fixture: Any) -> None:
     close = getattr(fixture, "close", None)
     if close is not None:
         close()
+
+
+def local_repos() -> dict[str, str]:
+    """Read the LOCAL_REPOS dev override: comma-separated `repo_url=local_path` entries.
+
+    Lets a developer test a local checkout without editing the shared sheet. Unset in prod.
+    """
+    overrides: dict[str, str] = {}
+    for entry in os.getenv("LOCAL_REPOS", "").split(","):
+        if not entry.strip():
+            continue
+        url, sep, path = entry.partition("=")
+        if not sep or not url.strip() or not path.strip():
+            raise ValueError(
+                f"LOCAL_REPOS entry must look like 'repo_url=local_path', got {entry!r}"
+            )
+        overrides[url.strip()] = path.strip()
+    return overrides
 
 
 class RepoManager:
@@ -165,8 +184,11 @@ class RepoManager:
         return factory()
 
     def setup_repo(self, service: ServiceConfig) -> PreparedRepo:
-        """Clone/pull repo, install deps and import the module. Call once per run."""
-        repo_url = service.repo
+        """Clone/pull repo, install deps and import the module. Call once per run.
+
+        Clones from the LOCAL_REPOS path instead of the sheet's repo when one is set.
+        """
+        repo_url = local_repos().get(service.repo, service.repo)
         parent_module = service.parent_module
         repo_path = self._repo_path(repo_url)
 
