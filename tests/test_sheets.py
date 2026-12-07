@@ -1,6 +1,14 @@
 """Tests for sheets utility functions."""
 
-from sheet_runner.sheets import extract_spreadsheet_id, normalize_value, parse_input
+import pytest
+
+from sheet_runner.sheets import (
+    ServiceConfig,
+    extract_spreadsheet_id,
+    normalize_value,
+    parse_input,
+    parse_service_config,
+)
 
 
 class TestParseInput:
@@ -41,3 +49,72 @@ class TestExtractSpreadsheetId:
 
     def test_raw_id(self):
         assert extract_spreadsheet_id("abc123") == "abc123"
+
+
+class TestParseServiceConfig:
+    ROWS = [
+        ["service", "Agronomist SDK"],
+        ["repo", "git@github.com:org/agronomist-sdk.git"],
+        ["parent_module", "lgs_agronomist_sdk"],
+        ["fixture.client", "lgs_agronomist_sdk.testing:create"],
+    ]
+
+    def with_value(self, label: str, value: str) -> list[list[str]]:
+        return [[k, value if k == label else v] for k, v in self.ROWS]
+
+    def test_valid(self):
+        assert parse_service_config(self.ROWS) == ServiceConfig(
+            name="Agronomist SDK",
+            repo="git@github.com:org/agronomist-sdk.git",
+            parent_module="lgs_agronomist_sdk",
+            fixtures={"client": "lgs_agronomist_sdk.testing:create"},
+        )
+
+    def test_no_fixture_rows_is_empty(self):
+        rows = [r for r in self.ROWS if not r[0].startswith("fixture.")]
+        assert parse_service_config(rows).fixtures == {}
+
+    def test_several_fixtures(self):
+        rows = [*self.ROWS, ["fixture.async_client", "lgs_agronomist_sdk.testing:create_async"]]
+        assert parse_service_config(rows).fixtures == {
+            "client": "lgs_agronomist_sdk.testing:create",
+            "async_client": "lgs_agronomist_sdk.testing:create_async",
+        }
+
+    def test_blank_rows_and_padding_skipped(self):
+        rows = [["", ""], *[[k, v, ""] for k, v in self.ROWS], [""]]
+        assert parse_service_config(rows).name == "Agronomist SDK"
+
+    def test_missing_label(self):
+        rows = [r for r in self.ROWS if r[0] != "parent_module"]
+        with pytest.raises(ValueError, match="missing labels"):
+            parse_service_config(rows)
+
+    def test_unknown_label(self):
+        with pytest.raises(ValueError, match="unknown label 'repository'"):
+            parse_service_config([*self.ROWS, ["repository", "x"]])
+
+    def test_duplicate_label(self):
+        with pytest.raises(ValueError, match="duplicate label 'repo'"):
+            parse_service_config([*self.ROWS, ["repo", "x"]])
+
+    def test_value_without_label(self):
+        with pytest.raises(ValueError, match="row 5: value 'x' has no label"):
+            parse_service_config([*self.ROWS, ["", "x"]])
+
+    def test_second_service_column_rejected(self):
+        rows = [[*self.ROWS[0], "Other SDK"], *self.ROWS[1:]]
+        with pytest.raises(ValueError, match="row 1: only columns A and B"):
+            parse_service_config(rows)
+
+    def test_missing_required_value(self):
+        with pytest.raises(ValueError, match="'repo'"):
+            parse_service_config(self.with_value("repo", ""))
+
+    def test_fixtures_must_be_import_path(self):
+        with pytest.raises(ValueError, match="package.module:function"):
+            parse_service_config(self.with_value("fixture.client", "Agronomist SDK/fixtures.py"))
+
+    def test_old_fixtures_label_rejected(self):
+        with pytest.raises(ValueError, match="unknown label 'fixtures'"):
+            parse_service_config([*self.ROWS, ["fixtures", "lgs_agronomist_sdk.testing:create"]])

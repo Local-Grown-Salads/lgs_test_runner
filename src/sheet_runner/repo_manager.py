@@ -1,19 +1,36 @@
 """
 Repo Manager - Clone, cache, and import functions.
 
-Each worksheet maps to a repo/module. Functions are imported dynamically at runtime.
-Supports fixture pattern for class-based SDKs.
+Each service (configured on the spreadsheet's config worksheet) maps to a repo/module.
+Functions are imported dynamically at runtime.
+Supports fixtures for class-based SDKs: a function in the service's own repo that
+returns the object tests call methods on.
 """
 
 import importlib
-import importlib.util
-import json
+import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable
+
+from sheet_runner.sheets import ServiceConfig
+
+
+class UnresolvedFunction(Exception):
+    """The test's function name doesn't resolve to a callable on the module or fixture."""
+
+
+@dataclass(frozen=True)
+class PreparedRepo:
+    """A service's repo after clone/pull, dependency install and import."""
+
+    module: ModuleType
+    venv_path: Path
+    repo_path: Path
 
 
 @dataclass
@@ -22,63 +39,53 @@ class TestContext:
 
     func: Callable[..., Any]
     fixture: Any | None = None
-    teardown_fn: Callable[[Any], None] | None = None
 
     def teardown(self) -> None:
-        """Call teardown if configured."""
-        if self.fixture is not None and self.teardown_fn is not None:
-            self.teardown_fn(self.fixture)
+        """Call the fixture's close() if it has one."""
+        close_fixture(self.fixture)
+
+
+def close_fixture(fixture: Any) -> None:
+    """Call the fixture's close() if it has one."""
+    close = getattr(fixture, "close", None)
+    if close is not None:
+        close()
+
+
+def local_repos() -> dict[str, str]:
+    """Read the LOCAL_REPOS dev override: comma-separated `repo_url=local_path` entries.
+
+    Lets a developer test a local checkout without editing the shared sheet. Unset in prod.
+    """
+    overrides: dict[str, str] = {}
+    for entry in os.getenv("LOCAL_REPOS", "").split(","):
+        if not entry.strip():
+            continue
+        url, sep, path = entry.partition("=")
+        if not sep or not url.strip() or not path.strip():
+            raise ValueError(
+                f"LOCAL_REPOS entry must look like 'repo_url=local_path', got {entry!r}"
+            )
+        overrides[url.strip()] = path.strip()
+    return overrides
 
 
 class RepoManager:
     """Manages cloning, caching, and importing functions."""
 
-    def __init__(self, config_path: str = "repos.json", cache_dir: str = "repos"):
-        self.config_path = Path(config_path)
+    def __init__(self, cache_dir: str = "repos"):
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(exist_ok=True)
-        self._modules: dict[str, ModuleType] = {}
-        self._config: dict[str, dict[str, Any]] | None = None
+        # Keyed by (repo, parent_module) so an edited config row never reuses a stale import.
+        self._modules: dict[tuple[str, str], ModuleType] = {}
 
-    @property
-    def config(self) -> dict[str, dict[str, Any]]:
-        """Load and cache the repos config.
+    def _repo_path(self, repo_url: str) -> Path:
+        """Get the cache folder for a repo, named after its full source.
 
-        Config format:
-        {
-            "sheet_name": {
-                "repo": "git@github.com:org/repo.git",
-                "parent_module": "lgs_agronomist_sdk",
-                "fixtures": "Agronomist SDK/fixtures.py"
-            }
-        }
-
-        The fixtures file should export:
-        - create() -> fixture instance
-        - teardown(fixture) -> cleanup
+        A local path and a remote URL for the same project get separate folders, e.g.
+        git@github.com:org/repo.git -> git_github.com_org_repo.git
         """
-        if self._config is None:
-            if not self.config_path.exists():
-                raise FileNotFoundError(f"Config file not found: {self.config_path}")
-            with open(self.config_path) as f:
-                self._config = json.load(f)
-        return self._config
-
-    def _repo_name_from_url(self, repo_url: str) -> str:
-        """Extract repo name from URL."""
-        # Handle both HTTPS and SSH URLs
-        # https://github.com/org/repo.git -> repo
-        # git@github.com:org/repo.git -> repo
-        name = repo_url.rstrip("/").split("/")[-1]
-        if name.endswith(".git"):
-            name = name[:-4]
-        return name
-
-    def _repo_path(self, sheet_name: str) -> Path:
-        """Get the local path for a repo."""
-        repo_url = self.config[sheet_name]["repo"]
-        repo_name = self._repo_name_from_url(repo_url)
-        return self.cache_dir / repo_name
+        return self.cache_dir / re.sub(r"[^\w.-]", "_", repo_url.rstrip("/"))
 
     def _clone_repo(self, repo_url: str, repo_path: Path) -> None:
         """Clone a repo with depth 1."""
@@ -145,80 +152,39 @@ class RepoManager:
                 capture_output=True,
             )
 
+    def _activate(self, repo_path: Path, venv_path: Path) -> None:
+        """Put the repo and its venv's site-packages at the front of sys.path.
+
+        They stay there for the rest of the run, because SDKs import some dependencies
+        lazily, inside functions (e.g. httpx importing httpcore on first request).
+        process_worksheet restores sys.path when the run ends.
+        """
+        for path in (str(self._get_venv_site_packages(venv_path)), str(repo_path)):
+            if path not in sys.path:
+                sys.path.insert(0, path)
+
     def _import_module(self, repo_path: Path, parent_module: str, venv_path: Path) -> ModuleType:
         """Import a module from a repo, using its isolated venv."""
-        site_packages = self._get_venv_site_packages(venv_path)
+        self._activate(repo_path, venv_path)
+        return importlib.import_module(parent_module)
 
-        # Add paths for import
-        original_path = sys.path.copy()
-        sys.path.insert(0, str(site_packages))
-        sys.path.insert(0, str(repo_path))
+    def _create_fixture(self, factory_path: str, venv_path: Path, repo_path: Path) -> Any:
+        """Call a fixture factory ("module:function") and return a fresh instance."""
+        module_name, func_name = factory_path.split(":")
+        module = self._import_module(repo_path, module_name, venv_path)
+        factory = getattr(module, func_name, None)
+        if not callable(factory):
+            raise AttributeError(f"Fixture factory not found: {factory_path}")
+        return factory()
 
-        try:
-            # Use standard import for installed packages
-            module = importlib.import_module(parent_module)
-            return module
-        finally:
-            # Restore original sys.path
-            sys.path = original_path
+    def setup_repo(self, service: ServiceConfig) -> PreparedRepo:
+        """Clone/pull repo, install deps and import the module. Call once per run.
 
-    def _load_fixture_module(self, fixtures_path: str) -> ModuleType:
-        """Load a fixtures.py module from a file path."""
-        path = Path(fixtures_path)
-        if not path.exists():
-            raise FileNotFoundError(f"Fixtures file not found: {path}")
-
-        module_name = f"fixtures_{path.stem}_{id(path)}"
-        spec = importlib.util.spec_from_file_location(module_name, path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"Could not load fixture module: {path}")
-
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module
-        spec.loader.exec_module(module)
-        return module
-
-    def _create_fixture(
-        self, sheet_name: str, venv_path: Path, repo_path: Path
-    ) -> tuple[Any | None, Callable[[Any], None] | None]:
-        """Create a fresh fixture instance for a sheet.
-
-        Returns (instance, teardown_fn) by calling the fixtures module's create() function.
+        Clones from the LOCAL_REPOS path instead of the sheet's repo when one is set.
         """
-        repo_config = self.config[sheet_name]
-        fixtures_path = repo_config.get("fixtures")
-
-        if not fixtures_path:
-            return None, None
-
-        # Add repo's venv to path so fixture can import the SDK
-        site_packages = self._get_venv_site_packages(venv_path)
-        original_path = sys.path.copy()
-        sys.path.insert(0, str(site_packages))
-        sys.path.insert(0, str(repo_path))
-
-        try:
-            fixture_module = self._load_fixture_module(fixtures_path)
-
-            if not hasattr(fixture_module, "create"):
-                raise AttributeError(f"Fixtures module missing 'create' function: {fixtures_path}")
-
-            instance = fixture_module.create()
-            teardown_fn = getattr(fixture_module, "teardown", None)
-
-            return instance, teardown_fn
-        finally:
-            sys.path = original_path
-
-    def setup_repo(self, sheet_name: str) -> tuple[ModuleType, Path, Path]:
-        """Clone/pull repo, install deps, return (module, venv_path, repo_path)."""
-        if sheet_name not in self.config:
-            raise ValueError(f"No repo configured for worksheet: {sheet_name}")
-
-        repo_config = self.config[sheet_name]
-        repo_url = repo_config["repo"]
-        parent_module = repo_config["parent_module"]
-        repo_path = self._repo_path(sheet_name)
+        repo_url = local_repos().get(service.repo, service.repo)
+        parent_module = service.parent_module
+        repo_path = self._repo_path(repo_url)
 
         # Clone or pull
         if repo_path.exists():
@@ -230,53 +196,50 @@ class RepoManager:
         venv_path = self._setup_venv(repo_path)
         self._install_deps(repo_path, venv_path)
 
+        # Activate on every run, even when the module is already cached.
+        self._activate(repo_path, venv_path)
+
         # Import and cache module (module caching is fine, just not fixtures)
-        if sheet_name not in self._modules:
-            module = self._import_module(repo_path, parent_module, venv_path)
-            self._modules[sheet_name] = module
-        else:
-            module = self._modules[sheet_name]
+        key = (repo_url, parent_module)
+        if key not in self._modules:
+            self._modules[key] = self._import_module(repo_path, parent_module, venv_path)
+        return PreparedRepo(self._modules[key], venv_path, repo_path)
 
-        return module, venv_path, repo_path
-
-    def _resolve_dotted_attr(self, obj: Any, path: str) -> Any:
-        """Resolve a dotted attribute path like 'assembly.get_product_by'."""
+    def _resolve_function(self, obj: Any, path: str) -> Callable[..., Any]:
+        """Resolve a dotted path like 'assembly.get_product_by' to a callable."""
         for part in path.split("."):
             if not hasattr(obj, part):
-                raise AttributeError(f"'{type(obj).__name__}' has no attribute '{part}'")
+                raise UnresolvedFunction(f"'{type(obj).__name__}' has no attribute '{part}'")
             obj = getattr(obj, part)
+        if not callable(obj):
+            raise UnresolvedFunction(f"'{path}' is not callable")
         return obj
 
-    def get_function(self, sheet_name: str, func_name: str) -> TestContext:
-        """Get a function from a repo's module or a fresh fixture instance.
+    def get_function(
+        self,
+        service: ServiceConfig,
+        repo: PreparedRepo,
+        func_name: str,
+        fixture_name: str | None,
+    ) -> TestContext:
+        """Get a function from the repo's module, or from a fresh instance of a named fixture.
 
+        With no fixture_name, func_name is resolved on the module and no fixture is created.
         Supports dotted paths like 'assembly.get_product_by' for nested attributes.
         Returns TestContext with the callable and optional fixture for teardown.
+        Raises KeyError if fixture_name isn't one of the service's fixtures.
         """
-        module, venv_path, repo_path = self.setup_repo(sheet_name)
+        if fixture_name is None:
+            return TestContext(func=self._resolve_function(repo.module, func_name))
 
-        # Create fresh fixture for this test
-        fixture, teardown_fn = self._create_fixture(sheet_name, venv_path, repo_path)
-
-        # If fixture exists, resolve method from fixture instance
-        if fixture is not None:
-            method = self._resolve_dotted_attr(fixture, func_name)
-            if not callable(method):
-                raise TypeError(f"'{func_name}' is not callable")
-            return TestContext(func=method, fixture=fixture, teardown_fn=teardown_fn)
-
-        # Otherwise, resolve from module
-        func = self._resolve_dotted_attr(module, func_name)
-        if not callable(func):
-            raise TypeError(f"'{func_name}' is not callable")
-
-        return TestContext(func=func)
-
-    def refresh_all(self) -> None:
-        """Pull latest for all configured repos."""
-        for sheet_name in self.config:
-            repo_path = self._repo_path(sheet_name)
-            if repo_path.exists():
-                self._pull_repo(repo_path)
-        # Clear module cache to force reimport
-        self._modules.clear()
+        fixture = self._create_fixture(
+            service.fixtures[fixture_name], repo.venv_path, repo.repo_path
+        )
+        # The caller can only tear down a fixture it receives, so close it here if
+        # resolving the method fails, then let the error propagate.
+        try:
+            method = self._resolve_function(fixture, func_name)
+        except BaseException:
+            close_fixture(fixture)
+            raise
+        return TestContext(func=method, fixture=fixture)

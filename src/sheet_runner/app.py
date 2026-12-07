@@ -4,9 +4,7 @@ FastAPI application for running tests from Google Sheets.
 Run with: uv run uvicorn sheet_runner:app --reload --port 8000
 """
 
-import asyncio
 import os
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import gspread
@@ -21,7 +19,12 @@ from sheet_runner.executor import (
     generate_html_report,
     process_worksheet,
 )
-from sheet_runner.sheets import extract_spreadsheet_id, get_sheets_client
+from sheet_runner.sheets import (
+    TESTS_WORKSHEET_INDEX,
+    extract_spreadsheet_id,
+    get_sheets_client,
+    load_service_config,
+)
 
 load_dotenv()
 
@@ -37,11 +40,6 @@ app.add_middleware(
 
 class RunRequest(BaseModel):
     spreadsheet_id: str | None = None
-    worksheet_name: str | None = None
-
-
-class BatchRequest(BaseModel):
-    spreadsheet_id: str | None = None
 
 
 class RunResult(BaseModel):
@@ -53,18 +51,10 @@ class RunResult(BaseModel):
     html_report: str | None = None
 
 
-class BatchResult(BaseModel):
-    worksheets: list[RunResult]
-    total_passed: int
-    total_failed: int
-    total_tests: int
-
-
 @app.post("/run", response_model=RunResult)
 async def run_tests(request: RunRequest):
-    """Run all tests from a single worksheet."""
+    """Run all tests on the tests worksheet against the service on the config worksheet."""
     spreadsheet_id = request.spreadsheet_id or os.getenv("SPREADSHEET_ID")
-    worksheet_name = request.worksheet_name or os.getenv("WORKSHEET_NAME")
 
     if not spreadsheet_id:
         raise HTTPException(400, "No spreadsheet_id provided")
@@ -77,8 +67,13 @@ async def run_tests(request: RunRequest):
     except gspread.SpreadsheetNotFound:
         raise HTTPException(404, f"Spreadsheet not found: {spreadsheet_id}")
 
-    worksheet = spreadsheet.worksheet(worksheet_name) if worksheet_name else spreadsheet.sheet1
-    result = process_worksheet(worksheet)
+    try:
+        service = load_service_config(spreadsheet)
+    except (ValueError, gspread.WorksheetNotFound) as e:
+        raise HTTPException(400, f"Invalid config worksheet: {e}")
+
+    worksheet = spreadsheet.get_worksheet(TESTS_WORKSHEET_INDEX)
+    result = process_worksheet(worksheet, service)
 
     # Generate the report HTML string
     html_report = generate_html_report(result)
@@ -87,42 +82,6 @@ async def run_tests(request: RunRequest):
     result_dict = dict(result)
     result_dict["html_report"] = html_report
     return RunResult(**result_dict)
-
-
-@app.post("/batch", response_model=BatchResult)
-async def batch_run_tests(request: BatchRequest):
-    """Run tests from all worksheets in parallel."""
-    spreadsheet_id = request.spreadsheet_id or os.getenv("SPREADSHEET_ID")
-
-    if not spreadsheet_id:
-        raise HTTPException(400, "No spreadsheet_id provided")
-
-    spreadsheet_id = extract_spreadsheet_id(spreadsheet_id)
-    client = get_sheets_client()
-
-    try:
-        spreadsheet = client.open_by_key(spreadsheet_id)
-    except gspread.SpreadsheetNotFound:
-        raise HTTPException(404, f"Spreadsheet not found: {spreadsheet_id}")
-
-    worksheets = spreadsheet.worksheets()
-
-    loop = asyncio.get_event_loop()
-    with ThreadPoolExecutor() as executor:
-        results = await asyncio.gather(
-            *[loop.run_in_executor(executor, process_worksheet, ws) for ws in worksheets]
-        )
-
-    total_passed = sum(r["passed"] for r in results)
-    total_failed = sum(r["failed"] for r in results)
-    total_tests = sum(r["total"] for r in results)
-
-    return BatchResult(
-        worksheets=[RunResult(**r) for r in results],
-        total_passed=total_passed,
-        total_failed=total_failed,
-        total_tests=total_tests,
-    )
 
 
 @app.get("/reports", response_class=HTMLResponse)

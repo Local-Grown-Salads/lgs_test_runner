@@ -43,6 +43,7 @@
     <table>
         <tr>
             <th>Test Name</th>
+            <th>Service</th>
             <th>Function</th>
             <th>Expected</th>
             <th>Actual</th>
@@ -51,6 +52,7 @@
         {% for detail in results.details %}
         <tr>
             <td>{{ detail.test_name }}</td>
+            <td>{{ detail.service }}</td>
             <td>{{ detail.function }}</td>
             <td>{{ detail.expected }}</td>
             <td>{{ detail.actual }}</td>

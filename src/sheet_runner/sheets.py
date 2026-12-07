@@ -2,6 +2,7 @@
 
 import os
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 import gspread
@@ -13,9 +14,90 @@ from google.oauth2.service_account import Credentials as ServiceAccountCredentia
 # Colors for status cells
 GREEN = {"red": 0.7, "green": 0.9, "blue": 0.7}
 RED = {"red": 0.95, "green": 0.7, "blue": 0.7}
+WHITE = {"red": 1.0, "green": 1.0, "blue": 1.0}
 
 TOKEN_FILE = "token.json"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+
+# Spreadsheet layout: tests on the first worksheet, service config on the second.
+TESTS_WORKSHEET_INDEX = 0
+CONFIG_WORKSHEET_INDEX = 1
+CONFIG_LABELS = ("service", "repo", "parent_module")
+# Each fixture is its own config row: "fixture.<name>" in column A, "module:function" in B.
+FIXTURE_LABEL_PREFIX = "fixture."
+
+
+@dataclass(frozen=True)
+class ServiceConfig:
+    """The service described by the config worksheet."""
+
+    name: str
+    repo: str
+    parent_module: str
+    # Fixture name -> "package.module:function" factory. Test rows pick one by name.
+    fixtures: dict[str, str] = field(default_factory=dict)
+
+
+def parse_service_config(rows: list[list[str]]) -> ServiceConfig:
+    """Build the service config from config worksheet rows.
+
+    Each row is a label in column A and its value in column B. Blank rows are skipped.
+    The labels in CONFIG_LABELS are required; any number of "fixture.<name>" rows may follow.
+    Raises ValueError on unknown, repeated or missing labels, empty values, malformed
+    fixtures, or anything past column B.
+    """
+    values: dict[str, str] = {}
+    fixtures: dict[str, str] = {}
+    for i, cells in enumerate(rows):
+        row = i + 1
+        label = cells[0].strip() if cells else ""
+        value = cells[1].strip() if len(cells) > 1 else ""
+
+        if any(c.strip() for c in cells[2:]):
+            raise ValueError(f"Config sheet row {row}: only columns A and B are read")
+        if not label:
+            if value:
+                raise ValueError(f"Config sheet row {row}: value '{value}' has no label")
+            continue  # blank row
+        if label in values or label in fixtures:
+            raise ValueError(f"Config sheet row {row}: duplicate label '{label}'")
+
+        if label.startswith(FIXTURE_LABEL_PREFIX):
+            name = label.removeprefix(FIXTURE_LABEL_PREFIX)
+            if not re.fullmatch(r"\w+", name):
+                raise ValueError(
+                    f"Config sheet row {row}: fixture name in '{label}' must be letters, "
+                    "digits or underscores"
+                )
+            if not re.fullmatch(r"[\w.]+:\w+", value):
+                raise ValueError(
+                    f"Config sheet row {row}: '{label}' must look like "
+                    f"'package.module:function', got '{value}'"
+                )
+            fixtures[name] = value
+        elif label in CONFIG_LABELS:
+            values[label] = value
+        else:
+            raise ValueError(
+                f"Config sheet row {row}: unknown label '{label}', expected one of "
+                f"{list(CONFIG_LABELS)} or '{FIXTURE_LABEL_PREFIX}<name>'"
+            )
+
+    missing = [label for label in CONFIG_LABELS if label not in values]
+    if missing:
+        raise ValueError(f"Config sheet is missing labels: {missing}")
+
+    empty = [label for label in CONFIG_LABELS if not values[label]]
+    if empty:
+        raise ValueError(f"Config sheet: {empty} must have a value")
+
+    return ServiceConfig(values["service"], values["repo"], values["parent_module"], fixtures)
+
+
+def load_service_config(spreadsheet: gspread.Spreadsheet) -> ServiceConfig:
+    """Read the spreadsheet's service config from the config worksheet."""
+    worksheet = spreadsheet.get_worksheet(CONFIG_WORKSHEET_INDEX)
+    return parse_service_config(worksheet.get_all_values())
 
 
 def get_sheets_client() -> gspread.Client:
