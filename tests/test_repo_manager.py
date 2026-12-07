@@ -1,5 +1,6 @@
 """Tests for fixture lifetime in RepoManager.get_function."""
 
+import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -75,3 +76,27 @@ def test_fixture_left_open_for_caller_on_success(
 
     ctx.teardown()
     assert client.closed == 1
+
+
+def test_fixture_can_import_venv_dependency_lazily(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Mirrors httpx importing httpcore inside a function rather than at module import:
+    # the venv must still be on sys.path when the fixture factory runs.
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    repo_path = tmp_path / "repo"
+    venv_path = tmp_path / "venv"
+    site_packages = venv_path / "lib" / "python3" / "site-packages"
+    (repo_path / "lazyfix_pkg").mkdir(parents=True)
+    site_packages.mkdir(parents=True)
+    (repo_path / "lazyfix_pkg" / "__init__.py").write_text(
+        "def create():\n    import lazyfix_dep\n    return lazyfix_dep.Client()\n"
+    )
+    (site_packages / "lazyfix_dep.py").write_text("class Client:\n    pass\n")
+    service = ServiceConfig(
+        "Lazy", "git@github.com:org/lazy.git", "lazyfix_pkg", "lazyfix_pkg:create"
+    )
+
+    fixture = RepoManager(cache_dir=str(tmp_path))._create_fixture(service, venv_path, repo_path)
+
+    assert type(fixture).__name__ == "Client"

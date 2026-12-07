@@ -2,6 +2,7 @@
 
 import datetime
 import inspect
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +86,17 @@ def process_worksheet(
 
     Returns result dict.
     """
+    # setup_repo puts each service's repo and venv on sys.path for the run; undo that after.
+    original_path = sys.path.copy()
+    try:
+        return _process_rows(worksheet, services)
+    finally:
+        sys.path[:] = original_path
+
+
+def _process_rows(
+    worksheet: gspread.Worksheet, services: dict[str, ServiceConfig]
+) -> dict[str, Any]:
     records = worksheet.get_all_records()
 
     if not records:

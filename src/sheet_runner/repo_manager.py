@@ -138,22 +138,21 @@ class RepoManager:
                 capture_output=True,
             )
 
+    def _activate(self, repo_path: Path, venv_path: Path) -> None:
+        """Put the repo and its venv's site-packages at the front of sys.path.
+
+        They stay there for the rest of the run, because SDKs import some dependencies
+        lazily, inside functions (e.g. httpx importing httpcore on first request).
+        process_worksheet restores sys.path when the run ends.
+        """
+        for path in (str(self._get_venv_site_packages(venv_path)), str(repo_path)):
+            if path not in sys.path:
+                sys.path.insert(0, path)
+
     def _import_module(self, repo_path: Path, parent_module: str, venv_path: Path) -> ModuleType:
         """Import a module from a repo, using its isolated venv."""
-        site_packages = self._get_venv_site_packages(venv_path)
-
-        # Add paths for import
-        original_path = sys.path.copy()
-        sys.path.insert(0, str(site_packages))
-        sys.path.insert(0, str(repo_path))
-
-        try:
-            # Use standard import for installed packages
-            module = importlib.import_module(parent_module)
-            return module
-        finally:
-            # Restore original sys.path
-            sys.path = original_path
+        self._activate(repo_path, venv_path)
+        return importlib.import_module(parent_module)
 
     def _create_fixture(self, service: ServiceConfig, venv_path: Path, repo_path: Path) -> Any:
         """Call the service's fixture factory ("module:function") and return a fresh instance.
@@ -185,6 +184,9 @@ class RepoManager:
         # Setup venv and install deps
         venv_path = self._setup_venv(repo_path)
         self._install_deps(repo_path, venv_path)
+
+        # Activate on every run, even when the module is already cached.
+        self._activate(repo_path, venv_path)
 
         # Import and cache module (module caching is fine, just not fixtures)
         key = (repo_url, parent_module)
