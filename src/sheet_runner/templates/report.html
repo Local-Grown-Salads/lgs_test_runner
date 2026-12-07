@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>LGS Test Report - {{ results.worksheet_name }}</title>
+    <title>LGS Test Report - {{ run.worksheet_name }}</title>
     <style>
         body { font-family: Arial, sans-serif; background-color: #f4f4f9; padding: 20px; }
         h1 { color: #333; margin-top: 10px; }
@@ -13,31 +13,23 @@
         th { background-color: #007bff; color: white; }
         tr:hover { background-color: #f1f1f1; }
         
-        /* Styles for the Back Button */
         .nav-btn { 
-            display: inline-block; 
-            margin-bottom: 20px; 
-            padding: 10px 20px; 
-            background-color: #333; 
-            color: white; 
-            text-decoration: none; 
-            border-radius: 5px; 
-            font-weight: bold; 
-            font-size: 14px;
+            display: inline-block; margin-bottom: 20px; padding: 10px 20px; 
+            background-color: #333; color: white; text-decoration: none; 
+            border-radius: 5px; font-weight: bold; font-size: 14px;
         }
         .nav-btn:hover { background-color: #555; }
     </style>
 </head>
 <body>
-    <!-- The Back Button -->
-    <a href="index.html" class="nav-btn">⬅️ Back to Dashboard</a>
+    <a href="/reports" class="nav-btn">⬅️ Back to Dashboard</a>
 
-    <h1>LGS Test Report: {{ results.worksheet_name }}</h1>
+    <h1>LGS Test Report: {{ run.worksheet_name }} (Run {{ run.id }})</h1>
     <div class="summary">
-        <p><strong>Date:</strong> {{ date }}</p>
-        <p><strong>Total Tests:</strong> {{ results.total }}</p>
-        <p><strong>Passed:</strong> <span class="pass">{{ results.passed }}</span></p>
-        <p><strong>Failed:</strong> <span class="fail">{{ results.failed }}</span></p>
+        <p><strong>Date:</strong> {{ run.timestamp }}</p>
+        <p><strong>Total Tests:</strong> {{ run.total }}</p>
+        <p><strong>Passed:</strong> <span class="pass">{{ run.passed }}</span></p>
+        <p><strong>Failed:</strong> <span class="fail">{{ run.failed }}</span></p>
     </div>
     
     <table>
@@ -48,7 +40,7 @@
             <th>Actual</th>
             <th>Status</th>
         </tr>
-        {% for detail in results.details %}
+        {% for detail in details %}
         <tr>
             <td>{{ detail.test_name }}</td>
             <td>{{ detail.function }}</td>

@@ -1,16 +1,23 @@
 """SQLite database handling for test run history."""
 
+import os
 import sqlite3
 from pathlib import Path
 
-# We store the database in the same directory as the app
-DB_PATH = Path("test_history.db")
+# Load from env, default to local file
+DB_PATH = Path(os.getenv("TEST_DB_PATH", "test_history.db"))
+
+
+def get_connection():
+    """Get a database connection."""
+    return sqlite3.connect(DB_PATH)
 
 
 def init_db():
-    """Initialize the database and create the table if it doesn't exist."""
-    with sqlite3.connect(DB_PATH) as conn:
+    """Initialize the database and create the tables if they don't exist."""
+    with get_connection() as conn:
         cursor = conn.cursor()
+        # Table 1: High-level run summary
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS test_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -18,32 +25,67 @@ def init_db():
                 timestamp TEXT NOT NULL,
                 passed INTEGER NOT NULL,
                 failed INTEGER NOT NULL,
-                total INTEGER NOT NULL,
-                report_html TEXT NOT NULL
+                total INTEGER NOT NULL
+            )
+        """)
+        # Table 2: Individual test details (for debugging)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS test_details (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER NOT NULL,
+                test_name TEXT NOT NULL,
+                function TEXT NOT NULL,
+                expected TEXT,
+                actual TEXT,
+                passed BOOLEAN NOT NULL,
+                message TEXT,
+                FOREIGN KEY (run_id) REFERENCES test_runs(id)
             )
         """)
         conn.commit()
 
 
-def save_run(
-    worksheet_name: str, timestamp: str, passed: int, failed: int, total: int, report_html: str
-):
-    """Save a test run to the database."""
-    with sqlite3.connect(DB_PATH) as conn:
+def save_run(results: dict):
+    """Save a test run and its individual test details to the database."""
+    with get_connection() as conn:
         cursor = conn.cursor()
+
+        # 1. Insert the high-level summary
         cursor.execute(
             """
-            INSERT INTO test_runs (worksheet_name, timestamp, passed, failed, total, report_html)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO test_runs (worksheet_name, timestamp, passed, failed, total)
+            VALUES (?, datetime('now'), ?, ?, ?)
         """,
-            (worksheet_name, timestamp, passed, failed, total, report_html),
+            (results["worksheet_name"], results["passed"], results["failed"], results["total"]),
         )
+
+        run_id = cursor.lastrowid
+
+        # 2. Insert each individual test result
+        for detail in results["details"]:
+            cursor.execute(
+                """
+                INSERT INTO test_details
+                (run_id, test_name, function, expected, actual, passed, message)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+                (
+                    run_id,
+                    detail["test_name"],
+                    detail["function"],
+                    str(detail.get("expected", "")),
+                    str(detail["actual"]),
+                    detail["passed"],
+                    detail.get("message", ""),
+                ),
+            )
+
         conn.commit()
 
 
 def get_all_runs():
     """Fetch all test runs from the database, newest first."""
-    with sqlite3.connect(DB_PATH) as conn:
+    with get_connection() as conn:
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute("""
@@ -54,17 +96,17 @@ def get_all_runs():
         return cursor.fetchall()
 
 
-def get_run_by_id(run_id: int):
-    """Fetch a specific run's HTML report by ID."""
-    with sqlite3.connect(DB_PATH) as conn:
+def get_run_details(run_id: int):
+    """Fetch the individual test results for a specific run."""
+    with get_connection() as conn:
+        conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT report_html
-            FROM test_runs
-            WHERE id = ?
+            SELECT test_name, function, expected, actual, passed, message
+            FROM test_details
+            WHERE run_id = ?
         """,
             (run_id,),
         )
-        result = cursor.fetchone()
-        return result[0] if result else None
+        return cursor.fetchall()
