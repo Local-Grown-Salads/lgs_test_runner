@@ -7,7 +7,7 @@ from typing import Any
 import gspread
 from jinja2 import Environment, FileSystemLoader
 
-from sheet_runner.repo_manager import RepoManager
+from sheet_runner.repo_manager import RepoManager, UnresolvedFunction
 from sheet_runner.sheets import GREEN, RED, ServiceConfig, normalize_value, parse_input
 
 # Global repo manager instance
@@ -17,7 +17,11 @@ repo_manager = RepoManager()
 def run_test(
     service: ServiceConfig, func_name: str, input_str: str, expected_str: str
 ) -> tuple[bool, str, Any]:
-    """Run a single test. Returns (passed, message, actual_result)."""
+    """Run a single test. Returns (passed, message, actual_result).
+
+    Raises UnresolvedFunction when func_name doesn't resolve, so the caller can mark
+    that row differently from a failing test.
+    """
     ctx = None
     try:
         ctx = repo_manager.get_function(service, func_name)
@@ -30,6 +34,8 @@ def run_test(
             return True, "PASS", result
         else:
             return False, f"expected {expected}, got {result}", result
+    except UnresolvedFunction:
+        raise
     except Exception as e:
         return False, f"ERROR: {e}", None
     finally:
@@ -70,18 +76,28 @@ def process_worksheet(
         input_val = str(record["input"])
         expected = str(record["expected"])
 
+        unresolved = False
         service = services.get(service_name)
         if service is None:
             success, message, actual = False, f"ERROR: unknown service '{service_name}'", None
         else:
-            success, message, actual = run_test(service, function, input_val, expected)
+            try:
+                success, message, actual = run_test(service, function, input_val, expected)
+            except UnresolvedFunction as e:
+                success, message, actual = False, f"ERROR: function not found: {e}", None
+                unresolved = True
 
-        # Update sheet
+        # Update sheet: a failing test colours its status cell; a function that
+        # doesn't resolve colours the whole row.
         worksheet.update_cell(row, status_col, "PASS" if success else "FAIL")
-        worksheet.format(
-            f"{gspread.utils.rowcol_to_a1(row, status_col)}",
-            {"backgroundColor": GREEN if success else RED},
-        )
+        if unresolved:
+            cells = (
+                f"{gspread.utils.rowcol_to_a1(row, 1)}:"
+                f"{gspread.utils.rowcol_to_a1(row, len(headers))}"
+            )
+        else:
+            cells = gspread.utils.rowcol_to_a1(row, status_col)
+        worksheet.format(cells, {"backgroundColor": GREEN if success else RED})
 
         if success:
             passed += 1

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from sheet_runner.repo_manager import RepoManager
+from sheet_runner.repo_manager import RepoManager, UnresolvedFunction
 from sheet_runner.sheets import ServiceConfig
 
 SDK = ServiceConfig("SDK", "git@github.com:org/sdk.git", "sdk", "sdk.testing:create")
@@ -47,7 +47,7 @@ def test_fixture_closed_when_function_missing(
     client = FakeClient()
     manager = manager_with(monkeypatch, tmp_path, client)
 
-    with pytest.raises(AttributeError, match="get_prodcut_by"):
+    with pytest.raises(UnresolvedFunction, match="get_prodcut_by"):
         manager.get_function(SDK, "assembly.get_prodcut_by")
 
     assert client.closed == 1
@@ -59,7 +59,7 @@ def test_fixture_closed_when_attribute_not_callable(
     client = FakeClient()
     manager = manager_with(monkeypatch, tmp_path, client)
 
-    with pytest.raises(TypeError, match="not callable"):
+    with pytest.raises(UnresolvedFunction, match="not callable"):
         manager.get_function(SDK, "assembly")
 
     assert client.closed == 1

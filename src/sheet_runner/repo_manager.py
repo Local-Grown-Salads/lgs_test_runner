@@ -18,6 +18,10 @@ from typing import Any, Callable
 from sheet_runner.sheets import ServiceConfig
 
 
+class UnresolvedFunction(Exception):
+    """The test's function name doesn't resolve to a callable on the module or fixture."""
+
+
 @dataclass
 class TestContext:
     """Context for a single test invocation."""
@@ -181,12 +185,14 @@ class RepoManager:
 
         return module, venv_path, repo_path
 
-    def _resolve_dotted_attr(self, obj: Any, path: str) -> Any:
-        """Resolve a dotted attribute path like 'assembly.get_product_by'."""
+    def _resolve_function(self, obj: Any, path: str) -> Callable[..., Any]:
+        """Resolve a dotted path like 'assembly.get_product_by' to a callable."""
         for part in path.split("."):
             if not hasattr(obj, part):
-                raise AttributeError(f"'{type(obj).__name__}' has no attribute '{part}'")
+                raise UnresolvedFunction(f"'{type(obj).__name__}' has no attribute '{part}'")
             obj = getattr(obj, part)
+        if not callable(obj):
+            raise UnresolvedFunction(f"'{path}' is not callable")
         return obj
 
     def get_function(self, service: ServiceConfig, func_name: str) -> TestContext:
@@ -205,17 +211,11 @@ class RepoManager:
             # The caller can only tear down a fixture it receives, so close it here if
             # resolving the method fails, then let the error propagate.
             try:
-                method = self._resolve_dotted_attr(fixture, func_name)
-                if not callable(method):
-                    raise TypeError(f"'{func_name}' is not callable")
+                method = self._resolve_function(fixture, func_name)
             except BaseException:
                 close_fixture(fixture)
                 raise
             return TestContext(func=method, fixture=fixture)
 
         # Otherwise, resolve from module
-        func = self._resolve_dotted_attr(module, func_name)
-        if not callable(func):
-            raise TypeError(f"'{func_name}' is not callable")
-
-        return TestContext(func=func)
+        return TestContext(func=self._resolve_function(module, func_name))
