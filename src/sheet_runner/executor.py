@@ -8,19 +8,19 @@ import gspread
 from jinja2 import Environment, FileSystemLoader
 
 from sheet_runner.repo_manager import RepoManager
-from sheet_runner.sheets import GREEN, RED, normalize_value, parse_input
+from sheet_runner.sheets import GREEN, RED, ServiceConfig, normalize_value, parse_input
 
 # Global repo manager instance
 repo_manager = RepoManager()
 
 
 def run_test(
-    worksheet_name: str, func_name: str, input_str: str, expected_str: str
+    service: ServiceConfig, func_name: str, input_str: str, expected_str: str
 ) -> tuple[bool, str, Any]:
     """Run a single test. Returns (passed, message, actual_result)."""
     ctx = None
     try:
-        ctx = repo_manager.get_function(worksheet_name, func_name)
+        ctx = repo_manager.get_function(service, func_name)
         args = parse_input(input_str)
         result = ctx.func(*args)
         expected = normalize_value(expected_str)
@@ -37,8 +37,13 @@ def run_test(
             ctx.teardown()
 
 
-def process_worksheet(worksheet: gspread.Worksheet) -> dict[str, Any]:
-    """Process all tests in a worksheet. Returns result dict."""
+def process_worksheet(
+    worksheet: gspread.Worksheet, services: dict[str, ServiceConfig]
+) -> dict[str, Any]:
+    """Process all tests in a worksheet. Each row names its service in the `service` column.
+
+    Returns result dict.
+    """
     records = worksheet.get_all_records()
 
     if not records:
@@ -60,11 +65,16 @@ def process_worksheet(worksheet: gspread.Worksheet) -> dict[str, Any]:
     for i, record in enumerate(records):
         row = i + 2
         test_name = record["test_name"]
+        service_name = str(record["service"]).strip()
         function = record["function"]
         input_val = str(record["input"])
         expected = str(record["expected"])
 
-        success, message, actual = run_test(worksheet.title, function, input_val, expected)
+        service = services.get(service_name)
+        if service is None:
+            success, message, actual = False, f"ERROR: unknown service '{service_name}'", None
+        else:
+            success, message, actual = run_test(service, function, input_val, expected)
 
         # Update sheet
         worksheet.update_cell(row, status_col, "PASS" if success else "FAIL")
@@ -81,6 +91,7 @@ def process_worksheet(worksheet: gspread.Worksheet) -> dict[str, Any]:
         details.append(
             {
                 "test_name": test_name,
+                "service": service_name,
                 "function": function,
                 "input": input_val,
                 "expected": expected,

@@ -2,6 +2,7 @@
 
 import os
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import gspread
@@ -16,6 +17,62 @@ RED = {"red": 0.95, "green": 0.7, "blue": 0.7}
 
 TOKEN_FILE = "token.json"
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+
+# Spreadsheet layout: tests on the first worksheet, service config on the second.
+TESTS_WORKSHEET_INDEX = 0
+CONFIG_WORKSHEET_INDEX = 1
+CONFIG_COLUMNS = ("service", "repo", "parent_module", "fixtures")
+
+
+@dataclass(frozen=True)
+class ServiceConfig:
+    """One row of the config worksheet."""
+
+    name: str
+    repo: str
+    parent_module: str
+    fixtures: str | None
+
+
+def parse_service_config(records: list[dict[str, Any]]) -> dict[str, ServiceConfig]:
+    """Build service configs from config worksheet rows.
+
+    Raises ValueError on missing columns, missing required values, or duplicate services.
+    """
+    configs: dict[str, ServiceConfig] = {}
+    for i, record in enumerate(records):
+        row = i + 2  # header is row 1
+        missing_cols = [c for c in CONFIG_COLUMNS if c not in record]
+        if missing_cols:
+            raise ValueError(f"Config sheet is missing columns: {missing_cols}")
+
+        name = str(record["service"]).strip()
+        repo = str(record["repo"]).strip()
+        parent_module = str(record["parent_module"]).strip()
+        fixtures = str(record["fixtures"]).strip() or None
+
+        if not name and not repo and not parent_module and not fixtures:
+            continue  # blank row
+        if not name or not repo or not parent_module:
+            raise ValueError(
+                f"Config sheet row {row}: service, repo and parent_module are required"
+            )
+        if fixtures is not None and not re.fullmatch(r"[\w.]+:\w+", fixtures):
+            raise ValueError(
+                f"Config sheet row {row}: fixtures must look like 'package.module:function', "
+                f"got '{fixtures}'"
+            )
+        if name in configs:
+            raise ValueError(f"Config sheet row {row}: duplicate service '{name}'")
+
+        configs[name] = ServiceConfig(name, repo, parent_module, fixtures)
+    return configs
+
+
+def load_service_config(spreadsheet: gspread.Spreadsheet) -> dict[str, ServiceConfig]:
+    """Read service configs from the config worksheet."""
+    worksheet = spreadsheet.get_worksheet(CONFIG_WORKSHEET_INDEX)
+    return parse_service_config(worksheet.get_all_records())
 
 
 def get_sheets_client() -> gspread.Client:

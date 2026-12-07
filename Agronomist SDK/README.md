@@ -55,6 +55,6 @@ The service requires these views in the `api` schema:
 
 ## Spreadsheet Example
 
-| test_name | function | input | expected | status |
-|-----------|----------|-------|----------|--------|
-| get_product | assembly.get_product_by | "TEST-001" | | |
+| test_name | service | function | input | expected | status |
+|-----------|---------|----------|-------|----------|--------|
+| get_product | Agronomist SDK | assembly.get_product_by | "TEST-001" | | |

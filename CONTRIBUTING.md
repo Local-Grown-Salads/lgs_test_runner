@@ -76,7 +76,8 @@ docker run -p 8000:8000 \
 
 ## Service Fixtures
 
-Each service has its own folder matching the spreadsheet worksheet name:
+Each service has its own folder, referenced by the `fixtures` column of the
+spreadsheet's config worksheet:
 
 ```
 Agronomist SDK/

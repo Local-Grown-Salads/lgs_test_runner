@@ -23,7 +23,6 @@ function runTests() {
   const ui = SpreadsheetApp.getUi();
   const sheet = SpreadsheetApp.getActiveSpreadsheet();
   const spreadsheetId = sheet.getId();
-  const worksheetName = sheet.getActiveSheet().getName();
 
   ui.alert("Running tests...", "Please wait while tests are executed.", ui.ButtonSet.OK);
 
@@ -33,7 +32,6 @@ function runTests() {
       contentType: "application/json",
       payload: JSON.stringify({
         spreadsheet_id: spreadsheetId,
-        worksheet_name: worksheetName,
       }),
       muteHttpExceptions: true,
     });

@@ -7,8 +7,8 @@ spreadsheet. Green cells for pass, red for fail.
 
 ## How to use
 
-Enter tests in the spreadsheet for your preferred service above, and then hit
-the button that says "Test Runner".
+Enter tests on the first worksheet, naming the service each test targets, and
+then hit the button that says "Test Runner".
 
 ## Workflow
 
@@ -37,23 +37,39 @@ the button that says "Test Runner".
 
 ## Spreadsheet Format
 
-Your Google Sheet needs these columns:
+The spreadsheet has two worksheets, identified by position (names don't matter):
 
-| test_name   | function | input             | expected    | status |
-| ----------- | -------- | ----------------- | ----------- | ------ |
-| add_basic   | add      | 1, 2              | 3           |        |
-| concat_test | concat   | "hello", " world" | hello world |        |
+1. **Tests** (first worksheet): one row per test, for any service.
+2. **Config** (second worksheet): one row per service, saying where its code lives.
 
-Each worksheet can contain tests for a different service. Use `/batch` to run
-all worksheets in parallel.
+### Tests worksheet
 
-### Column Definitions
+| test_name   | service        | function                | input      | expected | status |
+| ----------- | -------------- | ----------------------- | ---------- | -------- | ------ |
+| get_product | Agronomist SDK | assembly.get_product_by | "TEST-001" |          |        |
 
 - **test_name**: descriptive name for the test case
-- **function**: function to call (must exist in `services.py`)
+- **service**: name of a service on the config worksheet
+- **function**: function to call on the service's module or fixture (dotted
+  paths like `assembly.get_product_by` work)
 - **input**: comma-separated arguments (see format below)
 - **expected**: expected return value
 - **status**: leave blank — updated automatically with PASS/FAIL
+
+### Config worksheet
+
+| service        | repo                                                 | parent_module      | fixtures                          |
+| -------------- | ---------------------------------------------------- | ------------------ | --------------------------------- |
+| Agronomist SDK | git@github.com:Local-Grown-Salads/agronomist-sdk.git | lgs_agronomist_sdk | lgs_agronomist_sdk.testing:create |
+
+- **service**: unique name, referenced by the tests worksheet's `service` column
+- **repo**: git URL to clone
+- **parent_module**: Python module to import from the repo
+- **fixtures**: optional `package.module:function` in the service's repo that
+  returns a fresh object for each test; tests call methods on it, and its
+  `close()` is called after the test if it has one
+
+The config is re-read on every run, so edits take effect immediately.
 
 **Examples:**
 
@@ -92,8 +108,7 @@ Tests" button.
 
 ### Endpoints
 
-- `POST /run` — Run tests from a single worksheet
-- `POST /batch` — Run tests from all worksheets in parallel (for nightly runs)
+- `POST /run` — Run all tests on the tests worksheet
 - `GET /health` — Health check
 
 ## Contributing
