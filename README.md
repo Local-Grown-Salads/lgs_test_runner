@@ -1,38 +1,15 @@
-# Sheet Test Runner
+# Sheet Test Runner (STR)
 
-Run tests defined in a Google Sheet and update results directly in the
-spreadsheet. Green cells for pass, red for fail.
+STR is a spreadsheet-based, table-driven test harness. It lets teams write functional tests for Python SDKs and services as rows in a Google Sheet (target function, inputs, expected output or expected error).
 
-[Spreadsheet Link](https://docs.google.com/spreadsheets/d/1kZuKg0KHtIkCM1o7iJk0AMCoPPv2sKD-N5NHA21_LNE/edit?usp=sharing)
+On each run, a FastAPI service clones the project under test into an isolated virtualenv, sets up per-test fixtures that the project provides, runs every case, and writes pass/fail status and cell-level failure highlighting back to the sheet. Secrets are injected from the server environment, never stored in the sheet.
+
+## Sheets
+1. [Agronomist SDK Spreadsheet Link](https://docs.google.com/spreadsheets/d/1kZuKg0KHtIkCM1o7iJk0AMCoPPv2sKD-N5NHA21_LNE/edit?usp=sharing)
 
 ## How to use
 
 Enter tests on the first worksheet and then hit the button that says "Test Runner".
-
-## Workflow
-
-```
-┌─────────────────────┐
-│   Google Sheet      │
-│  (test definitions) │
-└──────────┬──────────┘
-           │
-           │ pull test cases
-           ▼
-┌─────────────────────┐
-│     runner.py       │
-│  - parses input     │
-│  - calls services   │
-│  - compares output  │
-└──────────┬──────────┘
-           │
-           │ update status column
-           ▼
-┌─────────────────────┐
-│   Google Sheet      │
-│  (PASS/FAIL + color)│
-└─────────────────────┘
-```
 
 ## Spreadsheet Format
 
