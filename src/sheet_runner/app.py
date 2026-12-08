@@ -5,9 +5,9 @@ Run with: uv run uvicorn sheet_runner:app --reload --port 8000
 """
 
 import asyncio
-import datetime
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from typing import Any
 
 import gspread
@@ -24,7 +24,16 @@ from sheet_runner.sheets import extract_spreadsheet_id, get_sheets_client
 
 load_dotenv()
 
-app = FastAPI(title="Sheet Test Runner")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Runs when the server starts
+    database.init_db()
+    yield
+    # Runs when the server shuts down
+
+
+app = FastAPI(title="Sheet Test Runner", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -33,11 +42,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialize Jinja2 templates
 templates = Jinja2Templates(directory="src/sheet_runner/templates")
-
-# Initialize the database on startup
-database.init_db()
 
 
 class RunRequest(BaseModel):
@@ -84,7 +89,6 @@ async def run_tests(request: RunRequest):
     worksheet = spreadsheet.worksheet(worksheet_name) if worksheet_name else spreadsheet.sheet1
     result = process_worksheet(worksheet)
 
-    # Save the entire result object to the database
     database.save_run(result)
 
     return RunResult(**result)
@@ -114,6 +118,8 @@ async def batch_run_tests(request: BatchRequest):
             *[loop.run_in_executor(executor, process_worksheet, ws) for ws in worksheets]
         )
 
+    # Batch save (assuming save_run handles its own transactions,
+    # but in a real production system we'd wrap this in a single transaction)
     for r in results:
         database.save_run(r)
 
@@ -145,8 +151,6 @@ async def view_specific_report(request: Request, run_id: int):
     if not run_details:
         raise HTTPException(404, "Report not found")
 
-    # Fetch the summary for this specific run to pass to the template
-    # (In a production app, we'd query just the one run, but this is fine for now)
     all_runs = database.get_all_runs()
     run_summary = next((r for r in all_runs if r["id"] == run_id), None)
 
@@ -156,7 +160,6 @@ async def view_specific_report(request: Request, run_id: int):
         context={
             "run": run_summary,
             "details": run_details,
-            "date": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         },
     )
 

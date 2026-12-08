@@ -6,13 +6,11 @@ from sheet_runner import database
 
 
 @pytest.fixture(autouse=True)
-def setup_test_db(tmp_path):
-    """Automatically use a temporary database for every test."""
-    # Override the DB_PATH to use a temporary file
-    database.DB_PATH = tmp_path / "test_history.db"
+def setup_test_db(tmp_path, monkeypatch):
+    """Automatically use a temporary database for every test safely."""
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "test_history.db")
     database.init_db()
     yield
-    # tmp_path is automatically cleaned up by pytest after the test
 
 
 def test_save_and_retrieve_run():
@@ -42,17 +40,14 @@ def test_save_and_retrieve_run():
         ],
     }
 
-    # 1. Save the run
     database.save_run(fake_results)
 
-    # 2. Retrieve the high-level summary
     runs = database.get_all_runs()
     assert len(runs) == 1
     assert runs[0]["worksheet_name"] == "Test_Sheet"
     assert runs[0]["passed"] == 1
     assert runs[0]["failed"] == 1
 
-    # 3. Retrieve the detailed test results
     run_id = runs[0]["id"]
     details = database.get_run_details(run_id)
 
