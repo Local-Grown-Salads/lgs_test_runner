@@ -21,6 +21,7 @@ from sheet_runner.executor import (
     generate_html_report,
     process_worksheet,
 )
+from sheet_runner.repo_manager import RepoSetupError
 from sheet_runner.sheets import (
     TESTS_WORKSHEET_INDEX,
     extract_spreadsheet_id,
@@ -30,9 +31,7 @@ from sheet_runner.sheets import (
 
 load_dotenv()
 
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Sheet Test Runner")
@@ -91,7 +90,10 @@ async def run_tests(request: RunRequest):
         )
 
         worksheet = spreadsheet.get_worksheet(TESTS_WORKSHEET_INDEX)
-        result = process_worksheet(worksheet, service)
+        try:
+            result = process_worksheet(worksheet, service)
+        except RepoSetupError as e:
+            raise HTTPException(502, str(e)) from e
         logger.info(
             "Run finished: %d passed, %d failed, %d total in %.1fs",
             result["passed"],

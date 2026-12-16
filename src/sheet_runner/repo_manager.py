@@ -22,6 +22,11 @@ from sheet_runner.sheets import ServiceConfig
 
 logger = logging.getLogger(__name__)
 
+
+class RepoSetupError(Exception):
+    """The service's repo could not be prepared for a run."""
+
+
 class UnresolvedFunction(Exception):
     """The test's function name doesn't resolve to a callable on the module or fixture."""
 
@@ -89,30 +94,44 @@ class RepoManager:
         """
         return self.cache_dir / re.sub(r"[^\w.-]", "_", repo_url.rstrip("/"))
 
-    def _run(self, args: list[str], cwd: Path | None = None) -> None:
-        """Run a command, logging it, and log its stderr before re-raising if it fails."""
-        logger.info("Running: %s", " ".join(args))
+    def _run(self, args: list[str], cwd: Path | None = None, error: str | None = None) -> None:
+        """Run a command, logging it.
+
+        Raises RepoSetupError if it fails, starting with `error` (default: the command
+        failed) and ending with the command's exit code and stderr.
+        """
+        command = " ".join(args)
+        logger.info("Running: %s", command)
         try:
             subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True)
         except subprocess.CalledProcessError as e:
-            logger.error(
-                "%s failed (exit %d): %s", " ".join(args), e.returncode, e.stderr.strip()
-            )
-            raise
+            message = f"{error or f'{command} failed'} (exit {e.returncode}): {e.stderr.strip()}"
+            logger.error("%s", message)
+            raise RepoSetupError(message) from e
 
     def _clone_repo(self, repo_url: str, repo_path: Path) -> None:
         """Clone a repo with depth 1."""
-        self._run(["git", "clone", "--depth", "1", repo_url, str(repo_path)])
+        self._run(
+            ["git", "clone", "--depth", "1", repo_url, str(repo_path)],
+            error=f"Could not clone {repo_url}",
+        )
 
     def _pull_repo(self, repo_path: Path) -> None:
         """Pull latest changes for a cached repo."""
-        self._run(["git", "pull"], cwd=repo_path)
+        self._run(
+            ["git", "pull"],
+            cwd=repo_path,
+            error=f"Could not pull the latest changes into the cached clone at {repo_path}",
+        )
 
     def _setup_venv(self, repo_path: Path) -> Path:
         """Create isolated venv for a repo. Returns venv path."""
         venv_path = repo_path / ".venv"
         if not venv_path.exists():
-            self._run([sys.executable, "-m", "venv", str(venv_path)])
+            self._run(
+                [sys.executable, "-m", "venv", str(venv_path)],
+                error=f"Could not create a virtualenv at {venv_path}",
+            )
         return venv_path
 
     def _get_venv_python(self, venv_path: Path) -> str:
@@ -139,11 +158,15 @@ class RepoManager:
 
         # Try pyproject.toml / setup.py first (editable install)
         if (repo_path / "pyproject.toml").exists() or (repo_path / "setup.py").exists():
-            self._run([python, "-m", "pip", "install", "-e", str(repo_path), "-q"])
+            self._run(
+                [python, "-m", "pip", "install", "-e", str(repo_path), "-q"],
+                error=f"Could not install {repo_path.name} and its dependencies",
+            )
         # Fall back to requirements.txt
         elif (repo_path / "requirements.txt").exists():
             self._run(
-                [python, "-m", "pip", "install", "-r", str(repo_path / "requirements.txt"), "-q"]
+                [python, "-m", "pip", "install", "-r", str(repo_path / "requirements.txt"), "-q"],
+                error=f"Could not install {repo_path.name}'s requirements.txt",
             )
         else:
             logger.info("No pyproject.toml, setup.py or requirements.txt in %s", repo_path)
