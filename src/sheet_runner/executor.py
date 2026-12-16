@@ -2,6 +2,7 @@
 
 import datetime
 import inspect
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,8 @@ from jinja2 import Environment, FileSystemLoader
 
 from sheet_runner.repo_manager import PreparedRepo, RepoManager, UnresolvedFunction
 from sheet_runner.sheets import GREEN, RED, WHITE, ServiceConfig, normalize_value, parse_input
+
+logger = logging.getLogger(__name__)
 
 # Global repo manager instance
 repo_manager = RepoManager()
@@ -158,6 +161,7 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
             formats.append(_background(a1(row, headers.index(bad_column) + 1), RED))
         worksheet.batch_format(formats)
 
+        logger.info("Row %d %s: %s", row, test_name, message)
         if success:
             passed += 1
         else:
