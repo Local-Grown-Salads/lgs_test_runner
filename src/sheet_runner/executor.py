@@ -217,7 +217,6 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
             success, message, actual = False, f"ERROR: {e}", None
             bad_column = e.column
 
-        worksheet.update_cell(row, status_col, "PASS" if success else "FAIL")
         worksheet.batch_format(
             [
                 _background(status_cell, GREEN if success else RED),

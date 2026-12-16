@@ -33,7 +33,7 @@ The spreadsheet has two worksheets, identified by position (names don't matter):
 - **input**: comma-separated arguments (see format below)
 - **expected**: expected return value, or the expected error message if the
   function should raise
-- **status**: leave blank — updated automatically with PASS/FAIL
+- **status**: leave blank — coloured green (pass) or red (fail) automatically
 
 ### Config worksheet
 

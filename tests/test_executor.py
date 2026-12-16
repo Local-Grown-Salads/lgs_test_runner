@@ -67,7 +67,8 @@ def test_rows_run_against_the_config_service(monkeypatch: pytest.MonkeyPatch) ->
 
     assert seen == [SDK, SDK]
     assert result["passed"] == 2
-    assert ws.cells == {(2, 6): "PASS", (3, 6): "PASS"}
+    assert ws.cells == {}
+    assert ws.formats == [("F2", GREEN), ("F3", GREEN)]
 
 
 def test_passing_row_colours_only_status(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,7 +86,7 @@ def test_wrong_answer_colours_only_status(monkeypatch: pytest.MonkeyPatch) -> No
 
     executor.process_worksheet(ws, SDK)  # type: ignore[arg-type]
 
-    assert ws.cells == {(2, 6): "FAIL"}
+    assert ws.cells == {}
     assert ws.formats == [("F2", RED)]
 
 
@@ -208,7 +209,7 @@ def test_empty_rows_are_not_run_and_their_old_result_is_cleared(
 
     assert len(ran) == 2
     assert result["total"] == 2
-    assert ws.cells == {(2, 6): "PASS", (3, 6): "", (5, 6): "PASS"}
+    assert ws.cells == {(3, 6): ""}
     assert ws.formats == [("F2", GREEN), ("F3", WHITE), ("C3", WHITE), ("F5", GREEN)]
 
 
