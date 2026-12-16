@@ -238,7 +238,7 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
                 "function": function,
                 "input": input_val,
                 "expected": expected,
-                "actual": actual,
+                "actual": str(actual),
                 "passed": success,
                 "message": message,
             }
