@@ -45,6 +45,13 @@ jobs:
         run: |
           printf '%s' '${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}' | ssh -o StrictHostKeyChecking=no "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" "cat > ${{ secrets.WORK_DIR }}/service_account.json"
 
+      - name: Write SDK deploy key
+        env:
+          SDK_DEPLOY_KEY: ${{ secrets.SDK_DEPLOY_KEY }}
+        run: |
+          test -n "$SDK_DEPLOY_KEY" || { echo "::error::SDK_DEPLOY_KEY secret is not set"; exit 1; }
+          printf '%s\n' "$SDK_DEPLOY_KEY" | ssh -o StrictHostKeyChecking=no "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" "umask 077 && cat > ${{ secrets.WORK_DIR }}/sdk_deploy_key"
+
       - name: Deploy with docker-compose
         run: |
           ssh -o StrictHostKeyChecking=no "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" "WORK_DIR='${{ secrets.WORK_DIR }}' bash -s" << 'EOF'
@@ -72,7 +79,7 @@ jobs:
             for _ in $(seq 1 30); do
               if docker compose exec -T test-runner python -c \
                   "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)" \
-                  >/dev/null 2>&1; then
+                  </dev/null >/dev/null 2>&1; then
                 healthy=true
                 break
               fi
