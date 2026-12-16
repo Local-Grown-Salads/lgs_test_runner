@@ -6,6 +6,7 @@ Run with: uv run uvicorn sheet_runner:app --reload --port 8000
 
 import logging
 import os
+import time
 from typing import Any
 
 import gspread
@@ -29,7 +30,9 @@ from sheet_runner.sheets import (
 
 load_dotenv()
 
-# TODO: add logs for run lifecycle, users should have enough debug info
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Sheet Test Runner")
@@ -64,6 +67,8 @@ async def run_tests(request: RunRequest):
         raise HTTPException(400, "No spreadsheet_id provided")
 
     spreadsheet_id = extract_spreadsheet_id(spreadsheet_id)
+    logger.info("Run started: spreadsheet=%s", spreadsheet_id)
+    started = time.monotonic()
 
     try:
         client = get_sheets_client()
@@ -77,9 +82,23 @@ async def run_tests(request: RunRequest):
             service = load_service_config(spreadsheet)
         except (ValueError, gspread.WorksheetNotFound) as e:
             raise HTTPException(400, f"Invalid config worksheet: {e}")
+        logger.info(
+            "Config: service=%s repo=%s parent_module=%s fixtures=%s",
+            service.name,
+            service.repo,
+            service.parent_module,
+            service.fixtures,
+        )
 
         worksheet = spreadsheet.get_worksheet(TESTS_WORKSHEET_INDEX)
         result = process_worksheet(worksheet, service)
+        logger.info(
+            "Run finished: %d passed, %d failed, %d total in %.1fs",
+            result["passed"],
+            result["failed"],
+            result["total"],
+            time.monotonic() - started,
+        )
 
         # Generate the report HTML string
         html_report = generate_html_report(result)
@@ -88,7 +107,8 @@ async def run_tests(request: RunRequest):
         result_dict = dict(result)
         result_dict["html_report"] = html_report
         return RunResult(**result_dict)
-    except HTTPException:
+    except HTTPException as e:
+        logger.warning("Run rejected (%s): %s", e.status_code, e.detail)
         raise
     except Exception:
         logger.exception("Run failed for spreadsheet %s", spreadsheet_id)
