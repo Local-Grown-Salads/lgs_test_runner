@@ -6,6 +6,8 @@ import logging
 import sys
 from pathlib import Path
 from typing import Any
+import time
+
 
 import gspread
 from gspread.worksheet import CellFormat
@@ -209,6 +211,7 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
         expected = str(record["expected"])
 
         bad_column: str | None = None
+        start = time.perf_counter()
         try:
             success, message, actual = run_test(
                 service, repo, fixture, function, input_val, expected
@@ -216,6 +219,7 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
         except BadCell as e:
             success, message, actual = False, f"ERROR: {e}", None
             bad_column = e.column
+        duration_ms = (time.perf_counter() - start) * 1000
 
         worksheet.batch_format(
             [
@@ -241,6 +245,7 @@ def _process_rows(worksheet: gspread.Worksheet, service: ServiceConfig) -> dict[
                 "actual": str(actual),
                 "passed": success,
                 "message": message,
+                "duration_ms": duration_ms,
             }
         )
 
